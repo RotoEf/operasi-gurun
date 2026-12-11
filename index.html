@@ -4331,6 +4331,22 @@ boot();
 const NET = { on: false, host: false, client: false, peer: null, conn: null, code: '', ev: [], ping: -1, pingT: 0, sendT: 0, inT: 0, acc: 0, friend: '', rc: null, joinTimer: 0, latch: 0,
   send(m) { if (this.conn && this.conn.open) { try { this.conn.send(m); } catch (e) { /* closed */ } } } };
 const PEER_PREFIX = 'operasigurun-v1-';
+// TURN relay for networks that block direct connections (mobile data / CGNAT). Fill in a free Metered "Open Relay" app + key to enable.
+const TURN_CFG = { app: '', key: '' };
+const ICE_BASE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+let ICE_CACHE = null;
+async function iceServers() {
+  if (ICE_CACHE) return ICE_CACHE;
+  let list = ICE_BASE.slice();
+  if (TURN_CFG.app && TURN_CFG.key) {
+    try {
+      const r = await fetch('https://' + TURN_CFG.app + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(TURN_CFG.key));
+      const j = await r.json(); if (Array.isArray(j) && j.length) list = list.concat(j);
+    } catch (e) { console.warn('TURN credentials failed', e); }
+  }
+  ICE_CACHE = list; return list;
+}
+async function peerOpts() { return { debug: 0, config: { iceServers: await iceServers(), sdpSemantics: 'unified-plan' } }; }
 const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, rp = (p) => [r3(p[0]), r3(p[1]), r3(p[2])];
 function genCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += A[(Math.random() * A.length) | 0]; return s; }
 function netLoadLib() {
@@ -4363,7 +4379,7 @@ function netFail(type) {
     : type === 'full' ? 'Room ini sudah penuh atau permainan sudah berjalan.'
     : type === 'lib' ? 'Gagal memuat modul online. Cek koneksi internet.'
     : blocked ? 'Mode online tidak bisa jalan di halaman ini karena koneksinya diblokir. Buka game dari link hosting sendiri, misalnya GitHub Pages.'
-    : type === 'timeout' ? 'Tidak bisa terhubung dalam 15 detik. Jaringan salah satu dari kalian mungkin memblokir koneksi langsung — coba Wi-Fi lain.'
+    : type === 'timeout' ? (TURN_CFG.key ? 'Tidak bisa terhubung dalam 25 detik. Coba lagi, atau pindah jaringan.' : 'Room ditemukan, tapi jaringan kalian tidak bisa tersambung langsung (biasa terjadi kalau salah satu memakai data seluler). Coba keduanya memakai Wi-Fi yang sama, atau aktifkan server relay (TURN).')
     : 'Koneksi gagal (' + type + '). Coba lagi.';
   netClose(); netStatus(msg, true); netUiState('idle');
 }
@@ -4379,7 +4395,8 @@ async function netHost() {
   try { await netLoadLib(); } catch (e) { netFail('lib'); return; }
   if (UI.netRole !== 'host' || $('#dlgNet').classList.contains('hidden')) return;
   const code = genCode(); let peer;
-  try { peer = new window.Peer(PEER_PREFIX + code, { debug: 0 }); } catch (e) { netFail('browser'); return; }
+  const opts = await peerOpts();
+  try { peer = new window.Peer(PEER_PREFIX + code, opts); } catch (e) { netFail('browser'); return; }
   Object.assign(NET, { on: true, host: true, peer, code }); netStatus('Membuat room di server…');
   peer.on('open', () => { $('#netCode').textContent = code; netStatus('Kirim kode ini ke temanmu, lalu tunggu dia bergabung.'); netUiState('wait'); });
   peer.on('connection', (conn) => {
@@ -4394,7 +4411,8 @@ async function netJoin() {
   SET.name = ($('#netName').value.trim() || 'Teman').slice(0, 12); saveSettings();
   netUiState('joining'); netStatus('Langkah 1/3 — memuat modul online…');
   try { await netLoadLib(); } catch (e) { netFail('lib'); return; }
-  let peer; try { peer = new window.Peer({ debug: 0 }); } catch (e) { netFail('browser'); return; }
+  const opts = await peerOpts();
+  let peer; try { peer = new window.Peer(opts); } catch (e) { netFail('browser'); return; }
   Object.assign(NET, { on: true, client: true, peer, code });
   netStatus('Langkah 2/3 — menghubungi server…');
   peer.on('open', () => {
@@ -4404,7 +4422,7 @@ async function netJoin() {
     conn.on('data', netOnData); conn.on('close', netOnClose); conn.on('error', () => {});
   });
   peer.on('error', (e) => { if (!NET.conn || !NET.conn.open) netFail(e.type); });
-  NET.joinTimer = setTimeout(() => { if (!NET.conn || !NET.conn.open) netFail('timeout'); }, 15000);
+  NET.joinTimer = setTimeout(() => { if (!NET.conn || !NET.conn.open) netFail('timeout'); }, 25000);
 }
 function netOnData(m) {
   if (!m || !m.t) return;
