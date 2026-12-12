@@ -280,6 +280,7 @@ body.portraitok #rot{display:none!important}
   <label class="row">Volume <output></output><input type="range" id="sVol" min="0" max="1" step="0.05"></label>
   <label class="row">Bidang pandang (FOV) <output></output><input type="range" id="sFov" min="75" max="110" step="1"></label>
   <div class="opt"><label>Batas FPS</label><div class="seg" data-k="fpsMax"><button data-v="60">60</button><button data-v="120">120</button><button data-v="max">Maks</button></div></div>
+  <div class="opt"><label>Detail map (berlaku setelah muat ulang)</label><div class="seg" data-k="map3d"><button data-v="on">Detail 3D</button><button data-v="off">Ringan (kotak)</button></div></div>
   <div class="opt"><label>Grafis</label><div class="seg" data-k="quality"><button data-v="auto">Auto</button><button data-v="low">Rendah</button><button data-v="med">Sedang</button><button data-v="high">Tinggi</button></div></div>
   <label class="row chk"><input type="checkbox" id="sVoice"> Suara radio (bahasa Inggris)</label>
   <button class="btn pri" data-close>Selesai</button>
@@ -458,7 +459,7 @@ function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]) || 1; v[0] /= l; v[1] /= l; v[2] /= l; return v; }
 
 // user settings (persisted by the UI)
-const SET = { sens: 1, tsens: 1, vol: 0.8, fov: 90, quality: 'auto', voice: true, team: 'T', size: 5, diff: 'normal', win: 8, mode: 'coop', name: '', fpsMax: 'max', map: 'pasir', night: false };
+const SET = { sens: 1, tsens: 1, vol: 0.8, fov: 90, quality: 'auto', voice: true, team: 'T', size: 5, diff: 'normal', win: 8, mode: 'coop', name: '', fpsMax: 'max', map: 'pasir', night: false, map3d: 'on' };
 
 // ===== 4x4 matrices (column-major) =====
 const M4 = {
@@ -1872,8 +1873,8 @@ function buildMap() {
   selectMap(); applyTimeOfDay(); buildCells();
   const port = MAPID === 'pelabuhan';
   solid(-60, -2, -60, MW + 60, 0, MD + 60, MAT.SAND);
-  mesh.top(-420, -420, MW + 420, MD + 420, -0.03, port ? MAT.CONCRETE : MAT.SAND);
-  if (port) { mesh.top(-420, MD - 2.5, MW + 420, MD + 420, -0.012, MAT.WATER); solid(0, 0, MD - 3, MW, 6, MD + 2, MAT.CONCRETE); }
+  mesh.top(-420, -420, MW + 420, MD + 420, -0.03, port ? MAT.CONCRETE : MAT.SAND); meshOuter.top(-420, -420, MW + 420, MD + 420, -0.06, port ? MAT.CONCRETE : MAT.SAND);
+  if (port) { mesh.top(-420, MD - 2.5, MW + 420, MD + 420, -0.012, MAT.WATER); meshOuter.top(-420, MD - 2.5, MW + 420, MD + 420, -0.04, MAT.WATER); solid(0, 0, MD - 3, MW, 6, MD + 2, MAT.CONCRETE); }
   greedy((x, z) => { const i = x + z * MW; return cOpen[i] && cFloor[i] === 0 ? String(cMat[i]) : null; }, (x0, z0, x1, z1, k) => mesh.top(x0, z0, x1, z1, 0, +k));
   greedy((x, z) => { const i = x + z * MW; return cOpen[i] && cFloor[i] > 0 ? cFloor[i] + '|' + cMat[i] : null; }, (x0, z0, x1, z1, k) => { const [h, m] = k.split('|').map(Number); mesh.box(x0, 0, z0, x1, h, z1, { t: m, s: MAT.BRICK }); solid(x0, 0, z0, x1, h, z1, m); });
   greedy((x, z) => { const i = x + z * MW; if (cOpen[i]) return null; const w = wallInfo(x, z); return w[0] + '|' + w[1]; }, (x0, z0, x1, z1, k) => { const [H, m] = k.split('|').map(Number); mesh.box(x0, 0, z0, x1, H, z1, { t: MAT.PLASTER2, s: m }); solid(x0, 0, z0, x1, H, z1, m); });
@@ -1939,7 +1940,7 @@ function bakeAO() {
   }
   AO_DATA = { w: W, h: D, d: out };
 }
-const MAP_STEPS = [['Membangun map', () => buildMap()], ['Menyusun tabrakan', () => buildGrid()], ['Menghitung jalur bot', () => buildNav()], ['Menyusun geometri', () => { MESH_DATA = mesh.build(); }], ['Menghitung bayangan lembut', () => bakeAO()]];
+const MAP_STEPS = [['Membangun map', () => buildMap()], ['Menyusun tabrakan', () => buildGrid()], ['Menghitung jalur bot', () => buildNav()], ['Menyusun geometri', () => { MESH_DATA = mesh.build(); OUTER_DATA = meshOuter.build(); }], ['Menghitung bayangan lembut', () => bakeAO()]];
 
 // ===== Map "Pelabuhan" — harbour warehouse, hostage rescue (CT attacks, T defends) =====
 // x = east, z = south. CT start in the street (north-west, also the rescue zone), T inside the warehouse.
@@ -2069,6 +2070,166 @@ function propsPort() {
   for (const [x, z] of [[20, 85], [46, 85], [72, 85], [100, 85], [44, 25.2], [84, 25.2], [114.6, 30], [114.6, 64], [5, 50], [28, 5]]) { pbox(x, z, x + 0.25, z + 0.25, 0, 5.4, C1(MAT.DARK)); lamp(x - 0.2, z - 0.2, x + 0.45, z + 0.45, 5.4); }
   // painted letters
   MAP_DECALS.push({ p: [95.98, 6.2, 39], n: [-1, 0, 0], s: 1.3, k: ATL.LA }, { p: [26.02, 2.6, 68], n: [1, 0, 0], s: 1.2, k: ATL.LB });
+}
+// ----- prop log: every prop call with its arguments, so the layout can be exported for the map designers -----
+const PROP_LOG = [];
+{
+  const rec = (n, f) => function (...a) { PROP_LOG.push({ type: n, args: a.map((v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? '(material)' : v)) }); return f.apply(this, a); };
+  crate = rec('crate', crate); sandbag = rec('sandbag', sandbag); barrel = rec('barrel', barrel); pillar = rec('pillar', pillar); car = rec('car', car); truck = rec('truck', truck);
+  palm = rec('palm', palm); well = rec('well', well); stall = rec('stall', stall); tower = rec('tower', tower); lamp = rec('lamp', lamp);
+  container = rec('container', container); shelf = rec('shelf', shelf); forklift = rec('forklift', forklift); bollard = rec('bollard', bollard);
+}
+function mapDump() {
+  const matName = Object.fromEntries(Object.entries(MAT).map(([k, v]) => [v, k]));
+  const cells = [];
+  for (let z = 0; z < MD; z++) { const row = []; for (let x = 0; x < MW; x++) { const i = x + z * MW; if (cOpen[i]) row.push([1, cFloor[i], cRoof[i], matName[cMat[i]], cArea[i] >= 0 ? AREAS[cArea[i]].n : '']); else { const w = wallInfo(x, z); row.push([0, w[0], 0, matName[w[1]], '']); } } cells.push(row); }
+  return {
+    map: MAPID, mode: HOSTAGE ? 'hostage' : 'bomb', night: NIGHT, size: [MW, MD],
+    axes: 'x = east (right on the plan), z = south (down on the plan), y = up; metres; origin = top-left corner of the plan',
+    areas: AREAS, zones: { A: ZONE_A, B: ZONE_B }, buy: BUYZ, spawn: SPAWN, rescue: RESCUE_Z, hostages: HOSTAGE_PTS,
+    bot: { routes: ROUTES, stageLook: STAGE_LOOK, sitePts: SITE_PTS, plantPts: PLANT_PTS, ctHold: CT_HOLD, post: POST, siteCentre: SITE_C, smokeTargets: SMOKE_TGT, retakeStage: RETAKE_STAGE },
+    props: PROP_LOG, torches: MAP_TORCH, decals: MAP_DECALS.map((d) => ({ p: d.p, n: d.n, size: d.s, letter: d.k === ATL.LA ? 'A' : 'B' })),
+    collisionBoxes: BOX.map((b) => ({ min: [b[0], b[1], b[2]], max: [b[3], b[4], b[5]], mat: matName[b[6]] })),
+    cellsLegend: 'cells[z][x] = [open(1)/building(0), floorHeight or wallHeight, ceiling height (0 = open sky), material, area name]',
+    cells,
+  };
+}
+
+// ===== Detailed 3D map (designer GLBs packed by tools/pack_map3d.py), streamed from maps/ next to index.html =====
+// Collision, bot paths, AO and rules still come from the box map (same footprint, checked by the designer's QA);
+// only the visual geometry is swapped. If the files are missing (opened as a local file, folder not uploaded) or
+// the setting is "Ringan", the box map is drawn instead.
+const MAP3D = { ready: false, tried: false };
+const MAP3D_MATS = ['Limewash', 'Stone', 'Pavers', 'Brick', 'Teak', 'Steel', 'Sheet', 'Canvas', 'Signs'];
+const meshOuter = new MeshBuilder(); let OUTER_DATA = null;
+const VS_MAP = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUV; layout(location=3) in vec3 aCol; layout(location=4) in float aMat;
+layout(location=5) in vec4 aI; layout(location=6) in vec3 aS;
+uniform mat4 uVP; uniform mat4 uLVP;
+out vec3 vW; out vec3 vN; out vec2 vT; out vec3 vC; out vec4 vL; flat out float vM;
+void main(){
+  float c = cos(aI.w), s = sin(aI.w);
+  vec3 p = aPos * (1.0 / 256.0) * aS; p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz;
+  vec3 n = aNor / aS; n = normalize(vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z));
+  vW = p; vN = n; vT = aUV * (1.0 / 512.0); vC = aCol; vM = aMat;
+  vL = uLVP * vec4(p + n * 0.05, 1.0);
+  gl_Position = uVP * vec4(p, 1.0);
+}`;
+const FS_MAP = `#version 300 es
+precision highp float; precision highp sampler2DArray; precision highp sampler2DShadow;
+in vec3 vW; in vec3 vN; in vec2 vT; in vec3 vC; in vec4 vL; flat in float vM;
+uniform sampler2DArray uMC, uMN, uMM; uniform sampler2D uME; uniform sampler2DShadow uSh;
+uniform vec3 uSun, uSunC, uSky, uGnd, uFog, uCam; uniform float uFogD, uShOn, uTexel, uEmit;
+out vec4 o;
+${GLSL_ACES}
+${GLSL_SH}
+${GLSL_LIT}
+void main(){
+  vec3 L = vec3(vT, vM);
+  vec3 alb = texture(uMC, L).rgb * vC;
+  vec3 n0 = normalize(vN); if (!gl_FrontFacing) n0 = -n0;
+  vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(vT), du2 = dFdy(vT);
+  vec3 p2 = cross(dp2, n0), p1 = cross(n0, dp1);
+  vec3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y;
+  float mag = max(dot(T, T), dot(B, B)); vec3 n = n0;
+  if (mag > 1e-14) { vec3 tn = texture(uMN, L).xyz * 2.0 - 1.0; n = normalize(mat3(T * inversesqrt(mag), B * inversesqrt(mag), n0) * tn); }
+  vec2 rm = texture(uMM, L).gb; float rough = max(rm.x, 0.14), metal = rm.y;
+  float ao = bakedAO(vW, n0); if (n0.y < -0.5) ao *= 0.8;
+  float ndl = max(dot(n, uSun), 0.0), ndl0 = dot(n0, uSun);
+  float sh = (uShOn > 0.5 && ndl0 > 0.0) ? shadowF() : (ndl0 > 0.0 ? 1.0 : 0.0);
+  vec3 v = normalize(uCam - vW);
+  vec3 hemi = mix(uGnd, uSky, n.y * 0.25 + 0.45) * 1.08; // warm sand bounce: floors in shade stay sandy instead of blue
+  vec3 F0 = mix(vec3(0.04), alb, metal);
+  float spec = ggx(n, v, uSun, rough) * ndl * sh;
+  vec3 c = alb * (1.0 - metal * 0.7) * (hemi * ao + uSunC * ndl * sh) + uSunC * spec * F0 * 2.5;
+  if (metal > 0.5) { vec3 env = mix(uGnd, uSky, reflect(-v, n).y * 0.5 + 0.5); c += alb * env * 0.35 * ao; }
+  if (uPLN > 0.5) c += alb * ptLight(vW, n) * mix(ao, 1.0, 0.5);
+  if (vM > 7.5) c += texture(uME, vT).rgb * uEmit;
+  c = fogMix(c, vW);
+  o = vec4(aces(c), 1.0);
+}`;
+const VS_MAP_DEPTH = `#version 300 es
+layout(location=0) in vec3 aPos; layout(location=5) in vec4 aI; layout(location=6) in vec3 aS; uniform mat4 uLVP;
+void main(){ float c = cos(aI.w), s = sin(aI.w); vec3 p = aPos * (1.0 / 256.0) * aS; p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz; gl_Position = uLVP * vec4(p, 1.0); }`;
+function map3dVAO(gl, buf, nv, ni) {
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nv * 20), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 20, 0);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.UNSIGNED_BYTE, false, 20, 6);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.SHORT, false, 20, 8);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 20, 12);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.UNSIGNED_BYTE, true, 20, 16);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(buf.buffer, buf.byteOffset + nv * 20, ni), gl.STATIC_DRAW);
+  return vao;
+}
+async function gunzip(buf) {
+  if (!(buf[0] === 0x1f && buf[1] === 0x8b)) return buf;
+  if (typeof DecompressionStream === 'undefined') throw new Error('no DecompressionStream');
+  return new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+// one file per map next to index.html: "OGM1" + header length + JSON header + gzip geometry + webp textures
+async function loadMap3D(r) {
+  MAP3D.tried = true; if (SET.map3d === 'off' || location.protocol === 'file:') return;
+  const gl = r.gl, name = MAPID === 'pelabuhan' ? 'Pelabuhan' : 'KotaPasir';
+  const res = await fetch('map_' + name + '.pak', { cache: 'force-cache' }); if (!res.ok) throw new Error('map pak ' + res.status);
+  const pak = new Uint8Array(await res.arrayBuffer());
+  if (String.fromCharCode(pak[0], pak[1], pak[2], pak[3]) !== 'OGM1') throw new Error('bad pak');
+  const hl = new DataView(pak.buffer).getUint32(4, true), head = JSON.parse(new TextDecoder().decode(pak.subarray(8, 8 + hl))), base = 8 + hl;
+  const part = (n) => { const p = head.parts.find((x) => x.n === n); if (!p) throw new Error('pak part ' + n); return pak.subarray(base + p.o, base + p.o + p.l); };
+  const meta = head.meta, pmeta = head.pmeta, abin = await gunzip(part('map')), pbin = await gunzip(part('props'));
+  const img = (n) => { const u = URL.createObjectURL(new Blob([part('tex/' + n)], { type: 'image/webp' })); return loadImg(u).then((im) => { URL.revokeObjectURL(u); return im; }); };
+  const imgs = await Promise.all(MAP3D_MATS.flatMap((m) => ['c', 'n', 'm'].map((k) => img(m + '_' + k))).concat([img('Signs_e')]));
+  // texture arrays: one layer per material
+  const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const cx = cv.getContext('2d', { willReadFrequently: true });
+  const arr = (k, srgbish) => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, S, S, MAP3D_MATS.length);
+    MAP3D_MATS.forEach((m, i) => { cx.clearRect(0, 0, S, S); cx.drawImage(imgs[i * 3 + k], 0, 0, S, S); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, cx.getImageData(0, 0, S, S).data); });
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    if (r.aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, r.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(r.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return t;
+  };
+  const tC = arr(0), tN = arr(1), tM = arr(2);
+  const tE = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imgs[imgs.length - 1]); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  // geometry
+  const aVAO = map3dVAO(gl, abin, meta.verts, meta.idx); gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.vertexAttrib3f(6, 1, 1, 1); gl.bindVertexArray(null);
+  const pVAO = map3dVAO(gl, pbin, pmeta.verts, pmeta.idx);
+  const inst = [], groups = [];
+  for (const [asset, L] of Object.entries(meta.props)) {
+    const A = pmeta.assets[asset]; if (!A) continue;
+    groups.push({ asset, A, first: inst.length / 7, n: L.length, portal: asset === 'Portal' });
+    for (const p of L) inst.push(...p);
+  }
+  const instBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, instBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(inst), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(5); gl.vertexAttribDivisor(5, 1); gl.enableVertexAttribArray(6); gl.vertexAttribDivisor(6, 1);
+  gl.bindVertexArray(null);
+  const P = r.mk(VS_MAP, FS_MAP), PD = r.mk(VS_MAP_DEPTH, FS_DEPTH);
+  gl.useProgram(P.p); gl.uniform1i(P.u.uMC, 13); gl.uniform1i(P.u.uMN, 14); gl.uniform1i(P.u.uMM, 15); gl.uniform1i(P.u.uME, 16); gl.uniform1i(P.u.uSh, 1); gl.uniform1i(P.u.uAO, 3);
+  Object.assign(MAP3D, { ready: true, name, aVAO, pVAO, instBuf, groups, na: meta.idx, P, PD, tC, tN, tM, tE, tris: meta.tris });
+}
+function drawMap3DGeom(gl) {
+  const M = MAP3D;
+  gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.vertexAttrib3f(6, 1, 1, 1);
+  gl.bindVertexArray(M.aVAO); gl.drawElements(gl.TRIANGLES, M.na, gl.UNSIGNED_INT, 0);
+  gl.bindVertexArray(M.pVAO); gl.bindBuffer(gl.ARRAY_BUFFER, M.instBuf);
+  for (const g of M.groups) {
+    if (g.portal && !G.zombie) continue;
+    gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 28, g.first * 28); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 28, g.first * 28 + 16);
+    gl.drawElementsInstanced(gl.TRIANGLES, g.A.in, gl.UNSIGNED_INT, g.A.i0 * 4, g.n);
+  }
+  gl.bindVertexArray(null);
+}
+function drawMap3D(r, depth, e, fogD, shOn) {
+  const gl = r.gl, M = MAP3D;
+  if (depth) { gl.useProgram(M.PD.p); gl.uniformMatrix4fv(M.PD.u.uLVP, false, RS.lvp); drawMap3DGeom(gl); return; }
+  gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tC); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tN);
+  gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tM); gl.activeTexture(gl.TEXTURE16); gl.bindTexture(gl.TEXTURE_2D, M.tE);
+  gl.useProgram(M.P.p); setLit(M.P, RS.vp, SUN, e, fogD, shOn, 1); gl.uniform1f(M.P.u.uEmit, NIGHT ? 1.4 : 0.3);
+  gl.disable(gl.CULL_FACE); drawMap3DGeom(gl); gl.enable(gl.CULL_FACE);
 }
 
 // ===== Synthesized audio (Web Audio API) =====
@@ -3678,7 +3839,7 @@ function renderInit(cv, texs, atlas) {
   const r = RS.r = new Renderer(cv);
   texs = texs || genTextures(); RS.tex = r.texArray(texs, TEXS); RS.nrm = r.texArray(genNormals(texs), TEXS); RS.atlas = r.tex2D(atlas || genAtlas());
   if (!AO_DATA) bakeAO(); RS.ao = r.aoTex(AO_DATA);
-  RS.world = new StaticMesh(r, MESH_DATA.v, MESH_DATA.i);
+  RS.world = new StaticMesh(r, MESH_DATA.v, MESH_DATA.i); RS.outer = new StaticMesh(r, OUTER_DATA.v, OUTER_DATA.i);
   RS.bb = new BoxBatch(r, 2400); RS.bbV = new BoxBatch(r, 64);
   RS.sA = new SprBatch(r, 3500); RS.sAd = new SprBatch(r, 2500); RS.sV = new SprBatch(r, 8);
   RS.lvp = computeLightVP(); applyQuality();
@@ -4013,7 +4174,7 @@ function drawViewmodel(c) {
 const _plist = [];
 function buildSprites(cam) {
   const sA = RS.sA, sAd = RS.sAd, R = RS.R, U = RS.U, cp = cam.pos; sA.reset(); sAd.reset();
-  for (const d of MAP_DECALS) sA.decal(d.p, d.n, d.s, 0, ATL_UV[d.k], 1, 1, 1, 0.9);
+  if (!MAP3D.ready) for (const d of MAP_DECALS) sA.decal(d.p, d.n, d.s, 0, ATL_UV[d.k], 1, 1, 1, 0.9);
   for (const d of FX.decals) sA.decal(d.p, d.n, d.s, d.rot, ATL_UV[d.tile], d.col[0], d.col[1], d.col[2], d.col[3]);
   // floating dust motes catching the sunlight around the camera (high settings only)
   if (RS.post && !NIGHT) {
@@ -4079,7 +4240,7 @@ function renderFrame(cam) {
   if (shOn) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, r.shadowFB); gl.viewport(0, 0, r.shadowSize, r.shadowSize); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT);
-    gl.useProgram(r.P.depth.p); gl.uniformMatrix4fv(r.P.depth.u.uLVP, false, RS.lvp); RS.world.draw(gl); bb.draw(); drawSkinned(true); drawWpnList(WQ, true);
+    gl.useProgram(r.P.depth.p); gl.uniformMatrix4fv(r.P.depth.u.uLVP, false, RS.lvp); if (MAP3D.ready) { drawMap3D(r, true); gl.useProgram(r.P.depth.p); } else RS.world.draw(gl); bb.draw(); drawSkinned(true); drawWpnList(WQ, true);
     gl.cullFace(gl.BACK);
   }
   const post = RS.post && r.post.ensure(W, H) ? r.post : null;
@@ -4094,7 +4255,8 @@ function renderFrame(cam) {
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, RS.atlas);
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, RS.ao);
   gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D_ARRAY, RS.nrm);
-  const pw = r.P.world; gl.useProgram(pw.p); setLit(pw, RS.vp, SUN, e, fogD, shOn, 1); RS.world.draw(gl);
+  const pw = r.P.world; gl.useProgram(pw.p); setLit(pw, RS.vp, SUN, e, fogD, shOn, 1);
+  if (MAP3D.ready) { RS.outer.draw(gl); drawMap3D(r, false, e, fogD, shOn); } else RS.world.draw(gl);
   const pb = r.P.box; gl.useProgram(pb.p); setLit(pb, RS.vp, SUN, e, fogD, shOn, 1); bb.draw(RS.nMain);
   if (r.P.skin && SKIN_LIST.length) { gl.useProgram(r.P.skin.p); setLit(r.P.skin, RS.vp, SUN, e, fogD, shOn, 1); drawSkinned(false); }
   if (r.P.wpn && WQ.length) { gl.useProgram(r.P.wpn.p); setLit(r.P.wpn, RS.vp, SUN, e, fogD, shOn, 1); drawWpnList(WQ.filter((q) => q.main), false); }
@@ -5035,7 +5197,7 @@ function boot() {
 async function bootRun() {
   const bar = $('#ldBar'), txt = $('#ldTxt'), pct = $('#ldPct'), t0 = performance.now(); let texs = null, atlas = null;
   const steps = [['Membuat tekstur', () => { texs = genTextures(); }], ['Membuat ikon & efek', () => { atlas = genAtlas(); }], ...MAP_STEPS,
-    ['Menyiapkan grafis 3D', () => renderInit($('#cv'), texs, atlas)], ['Memuat karakter 3D', () => loadChars(RS.r).catch((e) => { console.warn('karakter gagal dimuat', e); CHR.ready = false; })], ['Memuat senjata 3D', () => loadWeapons(RS.r).catch((e) => { console.warn('senjata gagal dimuat', e); WMOD.ready = false; })], ['Memuat efek ledakan', () => loadFxBook(RS.r).catch(() => {})], ['Menggambar radar', () => buildRadarImage()],
+    ['Menyiapkan grafis 3D', () => renderInit($('#cv'), texs, atlas)], ['Memuat karakter 3D', () => loadChars(RS.r).catch((e) => { console.warn('karakter gagal dimuat', e); CHR.ready = false; })], ['Memuat senjata 3D', () => loadWeapons(RS.r).catch((e) => { console.warn('senjata gagal dimuat', e); WMOD.ready = false; })], ['Memuat efek ledakan', () => loadFxBook(RS.r).catch(() => {})], ['Memuat map 3D', () => loadMap3D(RS.r).catch((e) => { console.warn('map 3D tidak dimuat, pakai map kotak', e); MAP3D.ready = false; })], ['Menggambar radar', () => buildRadarImage()],
     ['Pemanasan grafis', () => { const cam = computeCamera(0); renderFrame(cam); }]];
   const slow = setTimeout(() => { $('#ldSlow').textContent = 'Masih memuat — HP yang lebih lama butuh waktu sampai 30 detik. Jangan tutup halaman ini.'; }, 9000);
   const yieldUI = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -5050,7 +5212,7 @@ async function bootRun() {
   setTimeout(() => $('#load').classList.add('done'), 150); setTimeout(() => show('#load', false), 600);
   requestAnimationFrame(frame);
 }
-window.__OG = { G, SET, FX, WPN, VMA, HOST, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
+window.__OG = { G, SET, FX, WPN, VMA, HOST, mapDump, MAP3D, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
 boot();
 
 // map & time of day: both are baked into the map build, so changing them reloads the page with the new setting
