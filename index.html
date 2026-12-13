@@ -218,6 +218,17 @@ body.portraitok #rot{display:none!important}
 #netLobby li{padding:2px 0} #netLobby li i{font-size:11px;opacity:.6;font-style:normal;margin-left:4px} #netLobby li.empty{opacity:.45}
 @media (max-height:540px) and (min-width:700px){#netLobbyBox{grid-column:2}}
 
+#zhud{position:absolute;top:8px;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;text-shadow:0 2px 4px #000;color:#fff;font-weight:700;min-width:260px}
+#zph{font-size:15px;letter-spacing:2px;color:#ff8a5c}#zt{font-size:30px;line-height:1}#zk{position:absolute;right:-70px;top:6px;font-size:14px;color:#ddd}
+#zsub{margin-top:6px;font-size:14px;font-weight:600;color:#bfffb0;max-width:70vw}#zhint{margin-top:4px;font-size:13px;color:#ffe07a}
+#zgas{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(120,200,60,.18),rgba(70,140,30,.55));animation:zgas 3.2s ease-out forwards}
+@keyframes zgas{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+#zacid{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 30px rgba(120,230,40,.55)}
+#zshop{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,92vw);padding:14px;z-index:30}
+#zshopL{display:grid;gap:8px;margin-top:10px}#zshopL button{display:flex;align-items:center;gap:10px;padding:12px;font-size:16px;text-align:left}
+#zshopL button b{width:24px;opacity:.7}#zshopL button span{margin-left:auto;color:#9cff7a}.zsn{margin-top:8px;font-size:12px;opacity:.7}
+#menu.zmode [data-k=team],#menu.zmode [data-k=size],#menu.zmode [data-k=diff],#menu.zmode [data-k=win]{opacity:.35;pointer-events:none}
+
 </style>
 </head>
 <body>
@@ -231,6 +242,8 @@ body.portraitok #rot{display:none!important}
   <div id="feed"></div>
   <div id="cross"><i class="l"></i><i class="r"></i><i class="t"></i><i class="b"></i></div>
   <div id="dmg"><i></i><i></i><i></i><i></i></div>
+  <div id="zhud" class="hidden"><div id="zph"></div><div id="zt"></div><div id="zk"></div><div id="zsub"></div><div id="zhint"></div></div>
+  <div id="zgas" class="hidden"></div><div id="zacid" class="hidden"></div>
   <div id="msg" class="hidden"><div class="big" id="msgBig"></div><div class="sub" id="msgSub"></div></div>
   <div id="hint"></div>
   <div id="prog" class="hidden"><span id="progL"></span><b id="progB"></b></div>
@@ -248,6 +261,7 @@ body.portraitok #rot{display:none!important}
   <div id="flashO"></div>
 </div>
 
+<div id="zshop" class="panel hidden" role="dialog" aria-label="Toko safe zone"><div class="bhead"><b>TOKO SAFE ZONE</b><span class="m" id="zshopM"></span><button class="x" id="zshopX" aria-label="Tutup">×</button></div><div id="zshopL"></div><div class="zsn">Tekan 1–4 atau ketuk. Toko tutup saat gelombang mulai.</div></div>
 <div id="buy" class="panel hidden" role="dialog" aria-label="Menu beli">
   <div class="bhead"><b>BELI</b><span class="m" id="buyMoney">$0</span><span class="bt" id="buyTime"></span><button class="x" id="bBuyClose" aria-label="Tutup">×</button></div>
   <div class="bgrid" id="buyGrid"></div>
@@ -262,6 +276,7 @@ body.portraitok #rot{display:none!important}
     <div class="opt"><label>Pilih tim</label><div class="seg" data-k="team"><button data-v="T">Teroris</button><button data-v="CT">Kontra-Teroris</button><button data-v="auto">Acak</button></div></div>
     <div class="opt"><label>Pemain per tim (kamu + bot)</label><div class="seg" data-k="size"><button data-v="1">1 v 1</button><button data-v="2">2 v 2</button><button data-v="3">3 v 3</button><button data-v="5">5 v 5</button></div></div>
     <div class="opt"><label>Kesulitan bot</label><div class="seg" data-k="diff"><button data-v="easy">Mudah</button><button data-v="normal">Sedang</button><button data-v="hard">Sulit</button><button data-v="expert">Ahli</button></div></div>
+    <div class="opt"><label>Mode</label><div class="seg" id="modeSeg"><button data-v="bomb">Lawan tim (bom / sandera)</button><button data-v="zombie">Zombie (bertahan 8 gelombang)</button></div></div>
     <div class="opt"><label>Map</label><div class="seg" id="mapSeg"><button data-v="pasir">Kota Pasir</button><button data-v="pelabuhan">Pelabuhan</button></div></div>
     <div class="opt"><label>Waktu</label><div class="seg" id="nightSeg"><button data-v="0">Siang</button><button data-v="1">Malam</button></div></div>
     <div class="opt"><label>Menang jika mencapai</label><div class="seg" data-k="win"><button data-v="5">5 ronde</button><button data-v="8">8 ronde</button><button data-v="16">16 ronde</button></div></div>
@@ -459,7 +474,7 @@ function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]) || 1; v[0] /= l; v[1] /= l; v[2] /= l; return v; }
 
 // user settings (persisted by the UI)
-const SET = { sens: 1, tsens: 1, vol: 0.8, fov: 90, quality: 'auto', voice: true, team: 'T', size: 5, diff: 'normal', win: 8, mode: 'coop', name: '', fpsMax: 'max', map: 'pasir', night: false, map3d: 'on' };
+const SET = { sens: 1, tsens: 1, vol: 0.8, fov: 90, quality: 'auto', voice: true, team: 'T', size: 5, diff: 'normal', win: 8, mode: 'coop', name: '', fpsMax: 'max', map: 'pasir', night: false, map3d: 'on', gmode: 'bomb' };
 
 // ===== 4x4 matrices (column-major) =====
 const M4 = {
@@ -1256,7 +1271,7 @@ void main(){
 const FS_SKIN = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vW; in vec3 vN; in vec4 vT; in vec2 vUV; in vec4 vL;
-uniform sampler2D uBase, uNrm; uniform sampler2DShadow uSh;
+uniform sampler2D uBase, uNrm, uEm; uniform float uEmK; uniform sampler2DShadow uSh;
 uniform vec3 uSun, uSunC, uSky, uGnd, uFog, uCam, uTint; uniform float uFogD, uShOn, uTexel, uSunMul, uNS;
 out vec4 o;
 ${GLSL_ACES}
@@ -1276,6 +1291,7 @@ void main(){
   float spec = ggx(n, v, uSun, rough) * ndl * sh * uSunMul * 0.5;
   vec3 c = alb * (hemi * ao * (1.0 + rim) + uSunC * ndl * sh * uSunMul) + uSunC * spec;
   if (uPLN > 0.5) c += alb * ptLight(vW, n);
+  if (uEmK > 0.0) c += texture(uEm, vUV).rgb * uEmK;
   c = fogMix(c, vW);
   o = vec4(aces(c * 1.06), 1.0);
 }`;
@@ -1306,10 +1322,24 @@ async function loadChars(r) {
   const gl = r.gl; if (!CHR.meta.length) return;
   if (gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) < 230 || !loadClips()) { console.warn('animasi karakter tidak didukung di perangkat ini'); return; }
   r.P.skin = r.mk(VS_SKIN, FS_SKIN); r.P.skinD = r.mk(VS_SKIN_DEPTH, FS_DEPTH);
-  gl.useProgram(r.P.skin.p); gl.uniform1i(r.P.skin.u.uSh, 1); gl.uniform1i(r.P.skin.u.uAO, 3); gl.uniform1i(r.P.skin.u.uBase, 8); gl.uniform1i(r.P.skin.u.uNrm, 9);
+  gl.useProgram(r.P.skin.p); gl.uniform1i(r.P.skin.u.uSh, 1); gl.uniform1i(r.P.skin.u.uAO, 3); gl.uniform1i(r.P.skin.u.uBase, 8); gl.uniform1i(r.P.skin.u.uNrm, 9); gl.uniform1i(r.P.skin.u.uEm, 17);
   for (const meta of CHR.meta) {
     const part = (k) => document.getElementById('chr-' + meta.name + '-' + k).textContent.trim();
-    const bytes = b64bytes(part('mesh')), nv = meta.nv;
+    const [imB, imN] = await Promise.all([loadImg('data:image/webp;base64,' + part('base')), loadImg('data:image/webp;base64,' + part('nrm'))]);
+    CHR.models.push(makeCharModel(r, meta, b64bytes(part('mesh')), imB, imN));
+  }
+  CHR.ready = CHR.models.length > 0;
+}
+function charTex(r, im) {
+  const gl = r.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  if (r.aniso) gl.texParameterf(gl.TEXTURE_2D, r.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  return t;
+}
+function makeCharModel(r, meta, bytes, imB, imN) {
+  const gl = r.gl, nv = meta.nv; {
     const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
     const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, bytes.subarray(0, nv * 32), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
@@ -1320,15 +1350,7 @@ async function loadChars(r) {
     gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 4, gl.UNSIGNED_BYTE, true, 32, 28);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bytes.subarray(nv * 32), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    const [imB, imN] = await Promise.all([loadImg('data:image/webp;base64,' + part('base')), loadImg('data:image/webp;base64,' + part('nrm'))]);
-    const tex = (im) => {
-      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      if (r.aniso) gl.texParameterf(gl.TEXTURE_2D, r.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-      return t;
-    };
+    const tex = (im) => charTex(r, im);
     const B = meta.bones, idx = {}; B.forEach((b, i) => { idx[b.n] = i; });
     const P0 = B.map((b) => b.pos), seg = (a, b) => [P0[idx[b]][0] - P0[idx[a]][0], P0[idx[b]][1] - P0[idx[a]][1], P0[idx[b]][2] - P0[idx[a]][2]];
     const len = (v) => Math.hypot(v[0], v[1], v[2]);
@@ -1337,11 +1359,10 @@ async function loadChars(r) {
       v2: meta.v === 2, leg: { u: -seg('RightUpperLeg', 'RightLowerLeg')[1], l: -seg('RightLowerLeg', 'RightFoot')[1], ankle: P0[idx.RightFoot][1], hipToLeg: P0[idx.RightUpperLeg][1] - P0[idx.Hips][1] },
       vm: CHR_VM[meta.name] || null };
     mdl.arm.R.L1 = len(mdl.arm.R.u); mdl.arm.R.L2 = len(mdl.arm.R.l); mdl.arm.L.L1 = len(mdl.arm.L.u); mdl.arm.L.L2 = len(mdl.arm.L.l);
-    CHR.models.push(mdl);
+    return mdl;
   }
-  CHR.ready = CHR.models.length > 0;
 }
-function chrModelFor(c) { if (!CHR.ready) return null; const m = chrMetaFor(c); return m ? CHR.models.find((x) => x.meta === m) : null; }
+function chrModelFor(c) { if (!CHR.ready) return null; if (c.zModel) return CHR.models.find((x) => x.meta.name === c.zModel) || null; const m = chrMetaFor(c); return m ? CHR.models.find((x) => x.meta === m) : null; }
 
 // ----- tiny quaternion kit (x, y, z, w) -----
 const qI = () => [0, 0, 0, 1];
@@ -2100,17 +2121,17 @@ function mapDump() {
 // only the visual geometry is swapped. If the files are missing (opened as a local file, folder not uploaded) or
 // the setting is "Ringan", the box map is drawn instead.
 const MAP3D = { ready: false, tried: false };
-const MAP3D_MATS = ['Limewash', 'Stone', 'Pavers', 'Brick', 'Teak', 'Steel', 'Sheet', 'Canvas', 'Signs'];
+const MAP3D_MATS = ['Limewash', 'Stone', 'Pavers', 'Brick', 'Teak', 'Steel', 'Sheet', 'Canvas', 'Signs'], MAP3D_LAYERS = 11;
 const meshOuter = new MeshBuilder(); let OUTER_DATA = null;
 const VS_MAP = `#version 300 es
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNor; layout(location=2) in vec2 aUV; layout(location=3) in vec3 aCol; layout(location=4) in float aMat;
-layout(location=5) in vec4 aI; layout(location=6) in vec3 aS;
+layout(location=5) in vec4 aI; layout(location=6) in vec3 aS; layout(location=7) in vec4 aQ;
 uniform mat4 uVP; uniform mat4 uLVP;
 out vec3 vW; out vec3 vN; out vec2 vT; out vec3 vC; out vec4 vL; flat out float vM;
 void main(){
   float c = cos(aI.w), s = sin(aI.w);
-  vec3 p = aPos * (1.0 / 256.0) * aS; p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz;
-  vec3 n = aNor / aS; n = normalize(vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z));
+  vec3 p = aPos * (1.0 / 256.0) * aS; p += 2.0 * cross(aQ.xyz, cross(aQ.xyz, p) + aQ.w * p); p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz;
+  vec3 n = aNor / aS; n += 2.0 * cross(aQ.xyz, cross(aQ.xyz, n) + aQ.w * n); n = normalize(vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z));
   vW = p; vN = n; vT = aUV * (1.0 / 512.0); vC = aCol; vM = aMat;
   vL = uLVP * vec4(p + n * 0.05, 1.0);
   gl_Position = uVP * vec4(p, 1.0);
@@ -2118,7 +2139,7 @@ void main(){
 const FS_MAP = `#version 300 es
 precision highp float; precision highp sampler2DArray; precision highp sampler2DShadow;
 in vec3 vW; in vec3 vN; in vec2 vT; in vec3 vC; in vec4 vL; flat in float vM;
-uniform sampler2DArray uMC, uMN, uMM; uniform sampler2D uME; uniform sampler2DShadow uSh;
+uniform sampler2DArray uMC, uMN, uMM, uME; uniform sampler2DShadow uSh;
 uniform vec3 uSun, uSunC, uSky, uGnd, uFog, uCam; uniform float uFogD, uShOn, uTexel, uEmit;
 out vec4 o;
 ${GLSL_ACES}
@@ -2144,13 +2165,13 @@ void main(){
   vec3 c = alb * (1.0 - metal * 0.7) * (hemi * ao + uSunC * ndl * sh) + uSunC * spec * F0 * 2.5;
   if (metal > 0.5) { vec3 env = mix(uGnd, uSky, reflect(-v, n).y * 0.5 + 0.5); c += alb * env * 0.35 * ao; }
   if (uPLN > 0.5) c += alb * ptLight(vW, n) * mix(ao, 1.0, 0.5);
-  if (vM > 7.5) c += texture(uME, vT).rgb * uEmit;
+  if (vM > 7.5) c += texture(uME, L).rgb * uEmit * (vM > 8.5 ? 2.2 : 1.0);
   c = fogMix(c, vW);
   o = vec4(aces(c), 1.0);
 }`;
 const VS_MAP_DEPTH = `#version 300 es
-layout(location=0) in vec3 aPos; layout(location=5) in vec4 aI; layout(location=6) in vec3 aS; uniform mat4 uLVP;
-void main(){ float c = cos(aI.w), s = sin(aI.w); vec3 p = aPos * (1.0 / 256.0) * aS; p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz; gl_Position = uLVP * vec4(p, 1.0); }`;
+layout(location=0) in vec3 aPos; layout(location=5) in vec4 aI; layout(location=6) in vec3 aS; layout(location=7) in vec4 aQ; uniform mat4 uLVP;
+void main(){ float c = cos(aI.w), s = sin(aI.w); vec3 p = aPos * (1.0 / 256.0) * aS; p += 2.0 * cross(aQ.xyz, cross(aQ.xyz, p) + aQ.w * p); p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z) + aI.xyz; gl_Position = uLVP * vec4(p, 1.0); }`;
 function map3dVAO(gl, buf, nv, ni) {
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, nv * 20), gl.STATIC_DRAW);
@@ -2182,19 +2203,22 @@ async function loadMap3D(r) {
   const imgs = await Promise.all(MAP3D_MATS.flatMap((m) => ['c', 'n', 'm'].map((k) => img(m + '_' + k))).concat([img('Signs_e')]));
   // texture arrays: one layer per material
   const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const cx = cv.getContext('2d', { willReadFrequently: true });
-  const arr = (k, srgbish) => {
+  // layers 0-8 map materials, 9 = PvE pickups atlas, 10 = chainsaw prop (filled by the zombie-mode pack)
+  const arr = (k) => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, S, S, MAP3D_MATS.length);
-    MAP3D_MATS.forEach((m, i) => { cx.clearRect(0, 0, S, S); cx.drawImage(imgs[i * 3 + k], 0, 0, S, S); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, cx.getImageData(0, 0, S, S).data); });
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 10, gl.RGBA8, S, S, MAP3D_LAYERS);
+    for (let i = 0; i < MAP3D_LAYERS; i++) {
+      const im = k < 3 ? (i < MAP3D_MATS.length ? imgs[i * 3 + k] : null) : (i === 8 ? imgs[imgs.length - 1] : null);
+      cx.fillStyle = k === 1 ? '#8080ff' : k === 2 ? '#00ff00' : '#000'; cx.fillRect(0, 0, S, S); if (im) cx.drawImage(im, 0, 0, S, S);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, cx.getImageData(0, 0, S, S).data);
+    }
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     if (r.aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, r.aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(r.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return t;
   };
-  const tC = arr(0), tN = arr(1), tM = arr(2);
-  const tE = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imgs[imgs.length - 1]); gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  const tC = arr(0), tN = arr(1), tM = arr(2), tE = arr(3);
   // geometry
   const aVAO = map3dVAO(gl, abin, meta.verts, meta.idx); gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.vertexAttrib3f(6, 1, 1, 1); gl.bindVertexArray(null);
   const pVAO = map3dVAO(gl, pbin, pmeta.verts, pmeta.idx);
@@ -2213,21 +2237,22 @@ async function loadMap3D(r) {
 }
 function drawMap3DGeom(gl) {
   const M = MAP3D;
-  gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.vertexAttrib3f(6, 1, 1, 1);
+  gl.vertexAttrib4f(5, 0, 0, 0, 0); gl.vertexAttrib3f(6, 1, 1, 1); gl.vertexAttrib4f(7, 0, 0, 0, 1);
   gl.bindVertexArray(M.aVAO); gl.drawElements(gl.TRIANGLES, M.na, gl.UNSIGNED_INT, 0);
   gl.bindVertexArray(M.pVAO); gl.bindBuffer(gl.ARRAY_BUFFER, M.instBuf);
   for (const g of M.groups) {
-    if (g.portal && !G.zombie) continue;
+    if (g.portal && !G.zmode) continue;
     gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 28, g.first * 28); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 28, g.first * 28 + 16);
     gl.drawElementsInstanced(gl.TRIANGLES, g.A.in, gl.UNSIGNED_INT, g.A.i0 * 4, g.n);
   }
   gl.bindVertexArray(null);
+  pveDrawGeom(gl);
 }
 function drawMap3D(r, depth, e, fogD, shOn) {
   const gl = r.gl, M = MAP3D;
   if (depth) { gl.useProgram(M.PD.p); gl.uniformMatrix4fv(M.PD.u.uLVP, false, RS.lvp); drawMap3DGeom(gl); return; }
   gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tC); gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tN);
-  gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tM); gl.activeTexture(gl.TEXTURE16); gl.bindTexture(gl.TEXTURE_2D, M.tE);
+  gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tM); gl.activeTexture(gl.TEXTURE16); gl.bindTexture(gl.TEXTURE_2D_ARRAY, M.tE);
   gl.useProgram(M.P.p); setLit(M.P, RS.vp, SUN, e, fogD, shOn, 1); gl.uniform1f(M.P.u.uEmit, NIGHT ? 1.4 : 0.3);
   gl.disable(gl.CULL_FACE); drawMap3DGeom(gl); gl.enable(gl.CULL_FACE);
 }
@@ -2735,7 +2760,9 @@ function fireRay(c, w, eye, dir, first) {
   const R = rayMap(eye[0], eye[1], eye[2], dir[0], dir[1], dir[2], 300);
   let wt = 300, wn = null, wm = 0; if (R) { wt = R.t; wn = [R.nx, R.ny, R.nz]; wm = BOXM[R.k]; }
   const H = rayChars(c, eye, dir, wt); let end;
-  if (H) {
+  const ZH = ZM.on ? zBullet(c, w, eye, dir, H ? H.t : wt) : null;
+  if (ZH) end = ZH.p;
+  else if (H) {
     end = H.p; const dmg = w.dmg * Math.pow(w.rm, H.t / 12.7);
     const helm = H.g === 'head' && H.c.helmet && H.c.armor > 0;
     damageChar(H.c, dmg, H.g, c, w.id, w.pen, eye);
@@ -2770,6 +2797,7 @@ function shoot(c, w, it, pressed) {
 function knifeHit(c, heavy) {
   c.fireCd = heavy ? 1.0 : 0.45; c.vm.knifeT = G.time; c.vm.knifeHeavy = heavy;
   const range = heavy ? 1.5 : 1.75; c.eye(_eye); const f = dirFromAngles(c.yaw, c.pitch);
+  if (zKnife(c, heavy, _eye, f, range)) return;
   let best = null, bd = 9;
   for (const v of G.chars) {
     if (!v.alive || v === c || (!G.ff && v.team === c.team)) continue;
@@ -2982,7 +3010,7 @@ function nadesTick(dt) {
   }
 }
 function explodeHE(n) {
-  const p = n.pos; fxExplosion(p, false); AU.boom(p, false); noise(p, 60, n.owner.team, 'shot', n.owner);
+  const p = n.pos; fxExplosion(p, false); AU.boom(p, false); zExplosion(p, 9, 150); noise(p, 60, n.owner.team, 'shot', n.owner);
   const src = [p[0], p[1] + 0.25, p[2]];
   for (const c of G.chars) {
     if (!c.alive || (!G.ff && c.team === n.owner.team && c !== n.owner)) continue;
@@ -3278,7 +3306,7 @@ function separateChars() {
 function gameTick(dt) {
   G.time += dt;
   for (const c of G.chars) { c.prev[0] = c.pos[0]; c.prev[1] = c.pos[1]; c.prev[2] = c.pos[2]; }
-  roundTick(dt);
+  if (G.zmode) zTick(dt); else roundTick(dt);
   const P = G.player;
   if (G.autopilot && P.bot) botTick(P, dt); else humanInput(P);
   for (const c of G.chars) if (c.isBot) botTick(c, dt);
@@ -3378,6 +3406,536 @@ function hostApply(a) {
   let saved = 0;
   a.forEach((v, i) => { const h = HOST.list[i]; if (!h) return; h.pos = [v[0], v[1], v[2]]; h.vel = [v[3], 0, v[4]]; h.yaw = v[5]; h.state = ['wait', 'follow', 'saved'][v[6]]; h.leader = G.byId[v[7]] || null; h.crAmt += ((h.state === 'wait' ? 1 : 0) - h.crAmt) * 0.3; h.ducked = h.crAmt > 0.5; if (h.state === 'saved') saved++; });
   HOST.saved = saved;
+}
+
+// ===== Zombie mode assets: pve.pak next to index.html (models, clips, pickups library, sounds) =====
+const PVE = { ready: false, models: {}, events: null, audio: {}, sub: {}, lib: null, inst: [], buf: null, cap: 0 };
+async function loadPve(r) {
+  if (PVE.ready || location.protocol === 'file:') return;
+  const res = await fetch('pve.pak', { cache: 'force-cache' }); if (!res.ok) throw new Error('pve.pak ' + res.status);
+  const pak = new Uint8Array(await res.arrayBuffer());
+  if (String.fromCharCode(pak[0], pak[1], pak[2], pak[3]) !== 'OGP1') throw new Error('bad pve.pak');
+  const hl = new DataView(pak.buffer).getUint32(4, true), H = JSON.parse(new TextDecoder().decode(pak.subarray(8, 8 + hl))), base = 8 + hl;
+  const has = (n) => H.parts.some((x) => x.n === n);
+  const part = (n) => { const p = H.parts.find((x) => x.n === n); if (!p) throw new Error('pve part ' + n); return pak.subarray(base + p.o, base + p.o + p.l); };
+  const img = (n, type) => { const u = URL.createObjectURL(new Blob([part(n)], { type: type || 'image/webp' })); return loadImg(u).then((im) => { URL.revokeObjectURL(u); return im; }); };
+  PVE.events = H.events;
+  // clips + models (same skinned pipeline as the soldiers)
+  loadClipsFrom(H.clips, await gunzip(part('clips')), H.nb);
+  if (!r.P.skin) throw new Error('skinning unavailable');
+  for (const meta of H.models) {
+    const n = meta.name, [b, nr] = await Promise.all([img(n + '/base'), img(n + '/nrm')]);
+    const M = makeCharModel(r, meta, await gunzip(part(n + '/mesh')), b, nr);
+    if (has(n + '/emit')) M.emit = charTex(r, await img(n + '/emit'));
+    if (has(n + '/stained')) M.stained = charTex(r, await img(n + '/stained'));
+    PVE.models[n] = M; CHR.models.push(M);
+  }
+  // static library (pickups, portal, gas canister, supply drop, chainsaw) drawn with the 3D-map shader
+  if (MAP3D.ready) {
+    const gl = r.gl, bytes = await gunzip(part('lib'));
+    PVE.lib = H.lib; PVE.vao = map3dVAO(gl, bytes, H.libV, H.libI);
+    PVE.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, PVE.buf); PVE.cap = 64; gl.bufferData(gl.ARRAY_BUFFER, PVE.cap * 44, gl.DYNAMIC_DRAW);
+    for (const [loc, n, o] of [[5, 4, 0], [6, 3, 16], [7, 4, 28]]) { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 44, o); gl.vertexAttribDivisor(loc, 1); }
+    gl.bindVertexArray(null);
+    const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const put = async (tex, layer, name) => {
+      if (!has(name)) return; const im = await img(name); cx.clearRect(0, 0, S, S); cx.drawImage(im, 0, 0, S, S);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, S, S, 1, gl.RGBA, gl.UNSIGNED_BYTE, cx.getImageData(0, 0, S, S).data);
+    };
+    for (const [tag, layer] of [['p', 9], ['c', 10]]) { await put(MAP3D.tC, layer, `tex/${tag}_c`); await put(MAP3D.tN, layer, `tex/${tag}_n`); await put(MAP3D.tM, layer, `tex/${tag}_m`); await put(MAP3D.tE, layer, `tex/${tag}_e`); }
+    for (const t of [MAP3D.tC, MAP3D.tN, MAP3D.tM, MAP3D.tE]) { gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
+  }
+  // sounds: kept as compressed bytes, decoded when the audio context exists
+  for (const a of H.audio) { PVE.audio[a.n] = { bytes: part('a/' + a.n).slice(), loop: a.loop, buf: null }; if (a.sub) PVE.sub[a.n] = a.sub; }
+  PVE.ready = true;
+}
+// ----- instanced static objects (rebuilt every frame by the zombie mode) -----
+// one instance = [x, y, z, rotY, sx, sy, sz, qx, qy, qz, qw]
+function pveObj(name, p, rotY, q, s) {
+  const A = PVE.lib && PVE.lib[name]; if (!A) return;
+  PVE.inst.push({ A, d: [p[0], p[1], p[2], rotY || 0, s || 1, s || 1, s || 1, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1] });
+}
+// an asset with its hinged child (lid / door) opened by `open` (0..1)
+function pveObjHinged(name, child, p, rotY, open) {
+  pveObj(name, p, rotY); const C = PVE.lib && PVE.lib[child]; if (!C) return;
+  const h = C.hinge || {}, ang = (h.openDegrees || 0) * DEG * (open || 0), ax = h.axis === 'Y' ? [0, 1, 0] : [1, 0, 0];
+  const c = Math.cos(rotY || 0), s = Math.sin(rotY || 0), t = C.t;
+  pveObj(child, [p[0] + c * t[0] + s * t[2], p[1] + t[1], p[2] - s * t[0] + c * t[2]], rotY, qAx(ax[0], ax[1], ax[2], ang));
+}
+function pveDrawGeom(gl) {
+  if (!PVE.vao || !PVE.inst.length) return;
+  const L = PVE.inst, n = L.length;
+  gl.bindBuffer(gl.ARRAY_BUFFER, PVE.buf);
+  if (n > PVE.cap) { PVE.cap = n * 2; gl.bufferData(gl.ARRAY_BUFFER, PVE.cap * 44, gl.DYNAMIC_DRAW); }
+  const f = new Float32Array(n * 11); L.forEach((o, i) => f.set(o.d, i * 11)); gl.bufferSubData(gl.ARRAY_BUFFER, 0, f);
+  gl.bindVertexArray(PVE.vao);
+  for (let i = 0; i < n; i++) {
+    const o = i * 44; gl.vertexAttribPointer(5, 4, gl.FLOAT, false, 44, o); gl.vertexAttribPointer(6, 3, gl.FLOAT, false, 44, o + 16); gl.vertexAttribPointer(7, 4, gl.FLOAT, false, 44, o + 28);
+    gl.drawElementsInstanced(gl.TRIANGLES, L[i].A.in, gl.UNSIGNED_INT, L[i].A.i0 * 4, 1);
+  }
+  gl.bindVertexArray(null);
+}
+// ----- sounds -----
+function pveBuf(n) {
+  const a = PVE.audio[n]; if (!a || !AU.ctx) return null;
+  if (!a.buf && !a.dec) { a.dec = true; AU.ctx.decodeAudioData(a.bytes.buffer.slice(a.bytes.byteOffset, a.bytes.byteOffset + a.bytes.byteLength)).then((b) => { a.buf = b; }).catch(() => {}); }
+  return a.buf;
+}
+function pveWarmAudio() { if (AU.ctx) for (const n in PVE.audio) pveBuf(n); }
+// variants: name 'z_groan' picks z_groan_01..06 at random
+function pveName(n) { if (PVE.audio[n]) return n; const L = Object.keys(PVE.audio).filter((k) => k.startsWith(n + '_')); return L.length ? pick(L) : null; }
+// positional one-shot: volume and pan from distance/direction to the listener
+function pveSnd(n, pos, vol = 1, range = 30) {
+  const nm = pveName(n); if (!nm || !AU.ctx || !AU.sfx) return null; const b = pveBuf(nm); if (!b) return null;
+  const c = AU.ctx, src = c.createBufferSource(), g = c.createGain(); src.buffer = b;
+  let v = vol, pan = 0;
+  if (pos) {
+    const L = AU.lp, d = Math.hypot(pos[0] - L[0], pos[1] - L[1], pos[2] - L[2]); if (d > range) return null; v *= Math.pow(1 - d / range, 1.6);
+    const P = G.camChar || G.player, ang = Math.atan2(pos[0] - L[0], pos[2] - L[2]) - Math.atan2(-Math.sin(P.yaw), -Math.cos(P.yaw)); pan = clamp(Math.sin(ang), -1, 1) * 0.75;
+  }
+  g.gain.value = v; src.connect(g);
+  if (c.createStereoPanner) { const sp = c.createStereoPanner(); sp.pan.value = pan; g.connect(sp); sp.connect(AU.sfx); } else g.connect(AU.sfx);
+  src.start(); return src;
+}
+// looping sound with a gain node the caller updates (chainsaw engine, ambience, helicopter, heartbeat)
+function pveLoop(n, vol) {
+  if (!AU.ctx || !AU.sfx) return null; const b = pveBuf(n); if (!b) return null;
+  const c = AU.ctx, src = c.createBufferSource(), g = c.createGain(); src.buffer = b; src.loop = true; g.gain.value = vol || 0; src.connect(g); g.connect(AU.sfx); src.start();
+  return { src, g, set(v) { g.gain.setTargetAtTime(v, c.currentTime, 0.08); }, stop() { try { src.stop(); } catch (e) { /* stopped */ } } };
+}
+
+// ===== MODE ZOMBIE (PvE, solo): 8 waves of 30 s on Kota Pasir at night =====
+// Buy only in safe zones A/B during the 15 s break. Treasure packs (weapon / money) appear around the map.
+// At the end of each wave a gas bomb clears the zombies. Wave 7: supply drop + radio names the pick-up point,
+// after wave 8 the helicopter arrives there; reach it before it lands.
+const ZM = { on: false }, Z_FLIP = [0, 1, 0, 0]; // props were authored for the unflipped rig
+const Z_WAVES = 8, Z_WAVE_T = 30, Z_BUY_T = 15, Z_EXTRACT_T = 20;
+const Z_TYPES = {
+  Z01_Zombie: { hp: 100, r: 0.32, head: 0.14, elite: false }, Z02_Woman: { hp: 100, r: 0.3, head: 0.14, elite: false }, Z03_Worker: { hp: 100, r: 0.33, head: 0.14, elite: false },
+  E01_Brute: { hp: 1500, r: 0.55, head: 0.2, elite: 'brute', walk: 'Brute Walk', idle: 'Brute Idle', speed: 0.8, hit: 'Brute Hit', death: 'Brute Death', money: 500 },
+  E02_Spitter: { hp: 300, r: 0.36, head: 0.15, elite: 'spitter', walk: 'Spitter Walk', idle: 'Spitter Idle', speed: 0.76, hit: 'Spitter Hit', death: 'Spitter Death', money: 300 },
+  E03_Caller: { hp: 350, r: 0.3, head: 0.12, elite: 'caller', walk: 'Caller Walk', idle: 'Caller Idle', speed: 0.72, hit: 'Caller Hit', death: 'Caller Death', money: 350 },
+  E04_Chainsaw: { hp: 650, r: 0.4, head: 0.15, elite: 'chainsaw', walk: 'Chainsaw Walk', idle: 'Chainsaw Idle', speed: 0.86, hit: 'Chainsaw Hit', death: 'Chainsaw Death', money: 450 },
+};
+// body damage per weapon against zombies (head = instant kill for normal zombies, x3 for elites)
+const Z_DMG = { knife: 50, p18: 20, p45: 25, elang: 50, smg: 25, pompa: 16, serbuK: 34, serbuM: 34, runduk: 100 };
+const Z_ELITES = { 2: ['E02_Spitter'], 3: ['E01_Brute'], 4: ['E03_Caller', 'E02_Spitter'], 5: ['E04_Chainsaw'], 6: ['E01_Brute', 'E02_Spitter'], 7: ['E03_Caller', 'E04_Chainsaw'], 8: ['E01_Brute', 'E04_Chainsaw', 'E03_Caller', 'E02_Spitter'] };
+const Z_SHOP = [
+  { k: 'ammo', name: 'Magazen penuh', price: 150 }, { k: 'armor', name: 'Rompi + helm', price: 650 },
+  { k: 'hp', name: 'P3K (+50 darah)', price: 250 }, { k: 'he', name: 'Granat HE', price: 300 },
+];
+const Z_PACK_WPN = ['smg', 'smg', 'serbuK', 'serbuM', 'pompa', 'pompa', 'runduk', 'elang', 'p45'];
+function zEv(clip, name) { const c = PVE.events && PVE.events.clips[clip]; const e = c && c.events.find((x) => x.event === name); return e ? e.time_s : 0.5; }
+function zPortal() { const g = MAP3D.groups && MAP3D.groups.find((x) => x.portal); return [60, floorAt(60, 50), 50, 0, !!g]; }
+function zStart() {
+  const keep = SET.size; SET.size = 0; newMatch([{ name: SET.name || 'Kamu', team: 'CT' }]); SET.size = keep;
+  const P = G.player;
+  P.inv[1] = null; P.inv[2] = { w: 'p18', mag: WPN.p18.mag, res: WPN.p18.res * 2 }; P.inv[4] = []; P.armor = 0; P.helmet = false; P.money = 800; switchTo(P, 2);
+  const sp = [ (ZONE_B[0] + ZONE_B[2]) / 2, (ZONE_B[1] + ZONE_B[3]) / 2 ]; P.pos = [sp[0], floorAt(sp[0], sp[1]) + 0.02, sp[1]]; P.prev = P.pos.slice(); P.rpos = P.pos.slice(); P.yaw = PI;
+  Object.assign(ZM, { on: true, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], toSpawn: 0, spawnT: 0, elites: [], extract: null, supply: null, heli: null, gasT: 0, done: null, subT: 0, alive: 0 });
+  G.zombies = ZM.zs; G.zmode = true; G.round.phase = 'live'; G.buyUntil = -1;
+  ZM.portal = zPortal(); zSpawnPacks(2);
+  show('#zhud', true); $('#top').style.display = 'none'; $('#alive').style.display = 'none';
+  pveWarmAudio(); zLoops(true);
+  uiMsg('MODE ZOMBIE', 'Bertahan 8 gelombang. Belanja di safe zone A/B saat jeda (tekan B / ketuk BELI).', '', 5);
+  zRadio('radio_r1');
+}
+function zStop() { ZM.on = false; G.zmode = false; G.zombies = null; zLoops(false); show('#zhud', false); show('#zshop', false); $('#top').style.display = ''; $('#alive').style.display = ''; }
+function zLoops(on) { const L = ZM.loops || {}; for (const k in L) if (L[k]) L[k].stop(); ZM.loops = {}; ZM.loopsOn = on; }
+// loops start once their sound has been decoded (decoding is async)
+function zLoop(k, n, v) { const L = ZM.loops; if (!L[k] && ZM.loopsOn) L[k] = pveLoop(n, 0) || null; if (L[k]) L[k].set(v); }
+function zRadio(n) { AU.radio && AU.radio(); pveSnd(n, null, 0.9); if (PVE.sub[n]) { $('#zsub').textContent = '📻 ' + PVE.sub[n]; ZM.subT = 4.5; } }
+function zInZone(p) { return inRect(ZONE_A, p[0], p[2]) ? 'A' : inRect(ZONE_B, p[0], p[2]) ? 'B' : null; }
+// ---------- main tick ----------
+function zTick(dt) {
+  const P = G.player; ZM.t -= dt; ZM.subT -= dt; if (ZM.subT <= 0) $('#zsub').textContent = '';
+  G.round.t = Math.max(0, ZM.t);
+  if (ZM.done) return;
+  if (ZM.phase === 'buy' && ZM.t <= 0) zWaveStart();
+  else if (ZM.phase === 'wave') {
+    if (ZM.t <= 1.6 && !ZM.whistle && ZM.round < Z_WAVES) { ZM.whistle = true; pveSnd('gas_whistle', null, 0.9); zDropCans(); }
+    if (ZM.t <= 0) { if (ZM.round >= Z_WAVES) zExtractStart(); else zGas(); }
+  } else if (ZM.phase === 'gas') { for (const z of ZM.zs) if (z.alive && G.time >= (z.gasAt || 0)) zKill(z, null, false, true); if (ZM.t <= 0) zBuyStart(); }
+  else if (ZM.phase === 'buy') { for (const z of ZM.zs) if (z.alive) zKill(z, null, false, true); }
+  else if (ZM.phase === 'extract') {
+    if (ZM.t <= 0) { const inZ = zInZone(P.pos) === ZM.extract; if (inZ) zEnd(true); else if (!ZM.heliWait) { ZM.heliWait = true; ZM.t = 6; uiMsg('HELIKOPTER MENUNGGU', 'Cepat ke titik ' + ZM.extract + '! 6 detik lagi', 'bad', 3); } else zEnd(false, 'Helikopter pergi tanpamu'); }
+    else if (zInZone(P.pos) === ZM.extract && ZM.heliWait) zEnd(true);
+  }
+  // spawning
+  if ((ZM.phase === 'wave' || ZM.phase === 'extract') && ZM.toSpawn > 0) {
+    ZM.spawnT -= dt; const cap = TOUCH ? 16 : 22, alive = ZM.zs.filter((z) => z.alive).length;
+    if (ZM.spawnT <= 0 && alive < cap) { ZM.spawnT = ZM.spawnGap; ZM.toSpawn--; zSpawn(zPickType(), null); if (Math.random() < 0.3) pveSnd('portal_spawn', ZM.portal, 0.7, 35); }
+  }
+  if (ZM.phase === 'wave' && ZM.elites.length && ZM.t <= ZM.eliteAt) { const n = ZM.elites.shift(); zSpawn(n, null); ZM.eliteAt -= 5; if (!ZM.eliteMsg) { ZM.eliteMsg = true; zRadio('radio_elite'); } }
+  for (const z of ZM.zs) zAI(z, dt);
+  for (let i = ZM.zs.length - 1; i >= 0; i--) { const z = ZM.zs[i]; if (!z.alive && G.time - z.deadT > 5.5) { if (z.loop) z.loop.stop(); ZM.zs.splice(i, 1); } }
+  zSeparate(); zSpitsTick(dt); zPacksTick(dt); zCansTick(dt); zSupplyTick(dt);
+  // sounds that follow the player
+  zLoop('amb', 'amb_night_desert', 0.35); zLoop('portal', 'amb_portal', clamp(1 - dist3(P.pos, ZM.portal) / 22, 0, 1) * 0.6);
+  zLoop('heart', 'heartbeat_low', P.alive && P.hp < 35 ? 0.55 : 0);
+  if (ZM.phase === 'extract') zLoop('heli', 'heli_loop', clamp(1 - ZM.t / Z_EXTRACT_T, 0.2, 1) * 0.7);
+  if (P.alive && P.hp <= 0) zEnd(false, 'Kamu tewas');
+}
+function zWaveStart() {
+  ZM.round++; ZM.phase = 'wave'; ZM.t = Z_WAVE_T; ZM.whistle = false; ZM.eliteMsg = false;
+  const r = ZM.round; ZM.toSpawn = 8 + r * 5; ZM.spawnGap = (Z_WAVE_T - 4) / ZM.toSpawn; ZM.spawnT = 0.5;
+  ZM.elites = (Z_ELITES[r] || []).slice(); ZM.eliteAt = Z_WAVE_T - 7;
+  show('#zshop', false); pveSnd('round_start', null, 0.8);
+  uiMsg('GELOMBANG ' + r + ' / ' + Z_WAVES, r === Z_WAVES ? 'Gelombang terakhir — bertahan!' : 'Bertahan 30 detik', 'bad', 2.5);
+  if (r === 7) { ZM.extract = Math.random() < 0.5 ? 'A' : 'B'; setTimeout(() => zRadio('radio_r7_' + ZM.extract), 1200); zSupplyStart(); }
+  if (r === 8) setTimeout(() => zRadio('radio_r8'), 1500);
+  if (r > 1) zSpawnPacks(r < 4 ? 2 : 3);
+}
+function zGas() {
+  ZM.phase = 'gas'; ZM.t = 3.2; pveSnd('gas_burst', null, 1);
+  for (const z of ZM.zs) if (z.alive) z.gasAt = G.time + rand(0.15, 1.1);
+  ZM.toSpawn = 0; ZM.elites = []; ZM.gasT = G.time; show('#zgas', true); setTimeout(() => show('#zgas', false), 3200);
+  for (const c of ZM.cans) for (let i = 0; i < 6; i++) part({ p: [c.p[0] + rand(-1, 1), c.p[1] + 0.5, c.p[2] + rand(-1, 1)], v: [rand(-2, 2), rand(0.5, 2), rand(-2, 2)], grav: -0.2, drag: 1.2, t: 0, max: rand(2.2, 3.4), s0: 1.2, s1: 6, col: [0.45, 0.8, 0.3, 0.6], rot: rand(0, 6), vr: 0, tile: ATL.SMOKE, add: false });
+}
+function zBuyStart() {
+  ZM.phase = 'buy'; ZM.t = Z_BUY_T; ZM.cans = []; const P = G.player;
+  P.money = Math.min(16000, P.money + 250); pveSnd('round_clear', null, 0.8); setTimeout(() => pveSnd('buy_phase', null, 0.7), 1200);
+  uiMsg('GELOMBANG ' + ZM.round + ' SELESAI', '+$250 • Ke safe zone A/B untuk belanja (15 detik)', 'good', 3);
+  if (ZM.round === 1 || Math.random() < 0.35) setTimeout(() => zRadio('radio_safe'), 1800);
+}
+function zExtractStart() {
+  ZM.phase = 'extract'; ZM.t = Z_EXTRACT_T; ZM.toSpawn = 12; ZM.spawnGap = 1.3; ZM.heliWait = false;
+  pveSnd('heli_arrive', null, 0.8);
+  uiMsg('HELIKOPTER DATANG', 'Lari ke titik ' + ZM.extract + ' sebelum mendarat!', 'good', 3.5); zRadio('radio_r8');
+}
+function zEnd(win, why) {
+  if (ZM.done) return; ZM.done = win ? 'win' : 'lose';
+  const P = G.player; if (!win && P.alive) { P.alive = false; P.deadT = G.time; P.deathYaw = P.yaw; }
+  if (win) { zRadio('radio_extract'); pveSnd('extraction_win', null, 0.9); } else pveSnd('game_over', null, 0.9);
+  setTimeout(() => {
+    zLoops(false); G.matchOver = win ? P.team : 'Z'; G.state = 'over'; if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); }
+    $('#endT').textContent = win ? 'KAMU SELAMAT!' : 'KAMU GUGUR'; $('#endT').className = win ? 'good' : 'bad';
+    $('#endS').textContent = win ? `Dijemput helikopter • ${ZM.kills} zombie dibasmi` : `${why || ''} • gelombang ${ZM.round}/${Z_WAVES} • ${ZM.kills} zombie dibasmi`;
+    show('#end', true); show('#hud', false); show('#touch', false);
+  }, win ? 2500 : 1800);
+}
+// ---------- spawning ----------
+function zPickType() {
+  const L = ['Z01_Zombie', 'Z01_Zombie', 'Z02_Woman', 'Z03_Worker'];
+  return pick(L);
+}
+function zSpawn(type, at, emerge) {
+  const T = Z_TYPES[type], M = PVE.models[type]; if (!T || !M) return null;
+  const z = new Char(type, 'T', true); CHAR_ID--; z.id = 2000 + ((ZM.sid = (ZM.sid || 0) + 1) % 5000);
+  z.zModel = type; z.zType = T; z.alive = true; z.hp = z.maxHp = Math.round(T.hp * (T.elite ? 1 + (ZM.round - 1) * 0.08 : 1)); z.vel = [0, 0, 0];
+  z._tint = T.elite ? [1, 1, 1] : [rand(0.85, 1.05), rand(0.85, 1.0), rand(0.85, 1.0)]; z.zFlashTint = [1.8, 0.6, 0.55];
+  if (!T.elite && M.stained && Math.random() < 0.5) z.zTex = M.stained;
+  const pt = ZM.portal; let p;
+  if (at) p = at; else { const a = rand(-0.6, 0.6); p = [pt[0] + Math.sin(a) * 1.2, pt[1], pt[2] + 1.4 + Math.cos(a) * 0.5]; }
+  z.pos = [p[0], floorAt(p[0], p[2]) + 0.02, p[2]]; z.prev = z.pos.slice(); z.rpos = z.pos.slice(); z.yaw = at ? rand(0, TAU) : PI;
+  z.repath = rand(0, 0.8); z.path = null; z.atkCd = rand(0.3, 1); z.state = 'spawn'; z.stateT = 0; z.ev = false;
+  if (T.elite) { z.speed = T.speed; zPlay(z, emerge ? 'Zombie Emerge Ground' : T.idle, !emerge); z.stateEnd = at ? 0.3 : 1.2; if (T.elite === 'brute') { zPlay(z, 'Brute Roar', false); z.stateEnd = 2.4; pveSnd('brute_roar', z.pos, 1, 60); } if (T.elite === 'chainsaw') { z.loop = pveLoop('chainsaw_idle', 0); zPlay(z, 'Chainsaw Rev', false); z.stateEnd = 1.8; pveSnd('chainsaw_rev', z.pos, 1, 45); } }
+  else {
+    const r = ZM.round, run = r >= 4 && Math.random() < 0.12 + (r - 4) * 0.06, limp = !run && Math.random() < 0.3;
+    z.walk = run ? 'Zombie Run' : limp ? 'Zombie Walk Limp' : 'Zombie Walk'; z.speed = run ? 3.0 : limp ? 0.66 : 0.9; z.zRate = run ? 1 : rand(1.0, 1.25);
+    if (emerge) { zPlay(z, 'Zombie Emerge Ground', false); z.stateEnd = 3.0; pveSnd('z_emerge', z.pos, 0.8, 25); }
+    else { zPlay(z, 'Zombie Portal Spawn', false); z.stateEnd = 1.5; }
+  }
+  ZM.zs.push(z); return z;
+}
+function zRandOpen(minFromPlayer) {
+  const P = G.player;
+  for (let k = 0; k < 400; k++) {
+    const x = randi(4, MW - 4), zz = randi(4, MD - 4), i = x + zz * MW; if (!cOpen[i] || cRoof[i] > 0) continue;
+    const ni = navIdx(x + 0.5, zz + 0.5); if (ni < 0 || !navOk[ni]) continue;
+    const p = [x + 0.5, cFloor[i], zz + 0.5]; if (zInZone(p) || distXZ(p, P.pos) < minFromPlayer || distXZ(p, ZM.portal) < 8) continue;
+    if (overlapsPre([p[0], p[1] + 0.5, p[2]])) continue;
+    return p;
+  }
+  return null;
+}
+// ---------- treasure packs ----------
+function zSpawnPacks(n) {
+  for (let i = 0; i < n && ZM.packs.filter((p) => !p.opened).length < 5; i++) {
+    const p = zRandOpen(14); if (!p) continue;
+    ZM.packs.push({ p, rot: rand(0, TAU), kind: Math.random() < 0.6 ? 'weapon' : 'money', opened: false, openT: 0, beep: rand(0, 1.5) });
+  }
+}
+function zPacksTick(dt) {
+  const P = G.player;
+  for (const k of ZM.packs) {
+    if (k.opened) { k.openT += dt; continue; }
+    k.beep -= dt; if (k.beep <= 0) { k.beep = 1.6; pveSnd('pack_beacon', k.p, 0.35, 14); }
+    if (P.alive && P.input.use && distXZ(P.pos, k.p) < 1.7 && Math.abs(P.pos[1] - k.p[1]) < 1.5) zOpenPack(k);
+  }
+  ZM.packs = ZM.packs.filter((k) => !k.opened || k.openT < 20);
+}
+function zOpenPack(k) {
+  const P = G.player; k.opened = true; k.openT = 0; pveSnd('pack_open', k.p, 0.9, 20);
+  if (k.kind === 'money') { const m = Math.round((300 + Math.random() * 400) * (1 + ZM.round * 0.1) / 10) * 10; P.money = Math.min(16000, P.money + m); pveSnd('pickup_money', null, 0.8); uiMsg('', '+$' + m, 'good', 1.8); }
+  else {
+    const w = pick(Z_PACK_WPN), W = WPN[w];
+    if (P.inv[W.slot] && P.inv[W.slot].w !== w) dropItem(P, W.slot, false);
+    P.inv[W.slot] = { w, mag: W.mag, res: W.res }; switchTo(P, W.slot); pveSnd('pickup_weapon', null, 0.8); uiMsg('', 'Dapat ' + W.name + '!', 'good', 2);
+  }
+}
+// ---------- gas canisters & supply drop ----------
+function zDropCans() {
+  const P = G.player; ZM.cans = [];
+  for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + rand(-0.4, 0.4), d = rand(8, 18), x = clamp(P.pos[0] + Math.cos(a) * d, 4, MW - 4), z = clamp(P.pos[2] + Math.sin(a) * d, 4, MD - 4); ZM.cans.push({ p: [x, floorAt(x, z) + 30, z], y0: floorAt(x, z), v: 0, rot: rand(0, TAU) }); }
+}
+function zCansTick(dt) { for (const c of ZM.cans) if (c.p[1] > c.y0) { c.v += 30 * dt; c.p[1] = Math.max(c.y0, c.p[1] - c.v * dt); } }
+function zSupplyStart() {
+  pveSnd('supply_plane', null, 0.8); const zr = ZM.extract === 'A' ? ZONE_A : ZONE_B, x = (zr[0] + zr[2]) / 2 + rand(-3, 3), z = (zr[1] + zr[3]) / 2 + rand(-3, 3);
+  ZM.supply = { p: [x, floorAt(x, z) + 45, z], y0: floorAt(x, z), landed: false, opened: false, openT: 0, rot: rand(0, TAU) };
+  setTimeout(() => zRadio('radio_supply'), 4500);
+}
+function zSupplyTick(dt) {
+  const S = ZM.supply; if (!S) return; const P = G.player;
+  if (!S.landed) { S.p[1] -= 3.2 * dt; if (S.p[1] <= S.y0) { S.p[1] = S.y0; S.landed = true; pveSnd('supply_land', S.p, 1, 40); uiMsg('', 'Kotak suplai mendarat di titik ' + ZM.extract, 'good', 2.5); } return; }
+  if (S.opened) { S.openT += dt; return; }
+  if (P.alive && P.input.use && distXZ(P.pos, S.p) < 2) {
+    S.opened = true; pveSnd('pack_open', S.p, 1, 20);
+    for (const s of [1, 2]) if (P.inv[s]) { const W = WPN[P.inv[s].w]; P.inv[s].mag = W.mag; P.inv[s].res = W.res * 2; }
+    P.armor = 100; P.helmet = true; P.hp = 100; P.inv[4].push('he', 'he'); uiMsg('SUPLAI', 'Darah, rompi, amunisi & 2 granat', 'good', 2.5);
+  }
+}
+// ---------- shop (safe zones, during the break) ----------
+function zCanShop() { return ZM.on && ZM.phase === 'buy' && G.player.alive && zInZone(G.player.pos); }
+function zOpenShop() {
+  if (!zCanShop()) { uiMsg('', ZM.phase !== 'buy' ? 'Toko hanya buka saat jeda antar gelombang' : 'Masuk safe zone A atau B untuk belanja', 'bad', 2); return; }
+  const el = $('#zshopL'); el.innerHTML = Z_SHOP.map((s, i) => `<button data-i="${i}"><b>${i + 1}</b> ${s.name}<span>$${s.price}</span></button>`).join('');
+  setTxt('zshopM', '$' + G.player.money); show('#zshop', true); if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); }
+}
+function zBuy(i) {
+  const s = Z_SHOP[i], P = G.player; if (!s || !zCanShop()) return;
+  if (P.money < s.price) { AU.uiClick(); uiMsg('', 'Uang tidak cukup', 'bad', 1.2); return; }
+  if (s.k === 'hp' && P.hp >= 100) return; if (s.k === 'armor' && P.armor >= 100 && P.helmet) return; if (s.k === 'he' && P.inv[4].filter((n) => n === 'he').length >= 3) return;
+  P.money -= s.price; pveSnd('shop_buy', null, 0.8); setTxt('zshopM', '$' + P.money);
+  if (s.k === 'ammo') { for (const k of [1, 2]) if (P.inv[k]) { const W = WPN[P.inv[k].w]; P.inv[k].mag = W.mag; P.inv[k].res = W.res * 2; } }
+  else if (s.k === 'armor') { P.armor = 100; P.helmet = true; }
+  else if (s.k === 'hp') P.hp = Math.min(100, P.hp + 50);
+  else if (s.k === 'he') P.inv[4].push('he');
+}
+function zCloseShop() { show('#zshop', false); if (!TOUCH && G.state === 'play') lockPointer(); }
+// ---------- per-frame scene objects (pickups, crates, canisters, supply drop, chainsaw) ----------
+function zScene() {
+  PVE.inst.length = 0; if (!ZM.on || !PVE.lib) return;
+  const t = G.time;
+  for (const Z of [ZONE_A, ZONE_B]) { const x = (Z[0] + Z[2]) / 2, z = (Z[1] + Z[3]) / 2; pveObj('Shop_Crate', [x, floorAt(x, z), z], 0.3); }
+  for (const k of ZM.packs) {
+    const open = k.opened ? clamp(k.openT / 0.5, 0, 1) : 0, n = k.kind === 'weapon' ? 'Pack_Weapon' : 'Pack_Money';
+    pveObjHinged(n, n + '_Lid', k.p, k.rot, open);
+    if (!k.opened) { const bx = [k.p[0] + Math.cos(k.rot) * 0.55, k.p[1], k.p[2] - Math.sin(k.rot) * 0.55]; pveObj('Pack_Beacon', bx, k.rot); if ((t * 1.6) % 1 < 0.55) pveObj('Pack_Beacon_Light', [bx[0], bx[1] + 0.445, bx[2]], k.rot); }
+  }
+  for (const c of ZM.cans) pveObj('Gas_Canister', c.p, c.rot);
+  const S = ZM.supply;
+  if (S) { pveObjHinged('Supply_Drop', 'Supply_Drop_Door', S.p, S.rot, S.opened ? clamp(S.openT / 0.7, 0, 1) : 0); if (!S.landed) pveObj('Supply_Parachute', [S.p[0], S.p[1] + 1.2, S.p[2]], S.rot + t * 0.3); }
+  const pt = ZM.portal; if (pt && !pt[4]) pveObj('Zombie_Portal', pt, 0);
+  for (const z of ZM.zs) if (z.zType.elite === 'chainsaw' && z._root && z._sockL && (z.alive || G.time - z.deadT < 0.6)) pveObj('Chainsaw', m4pt(z._root, z._sockL.p), 0, qMul(qMul(qAx(0, 1, 0, z.yaw), z._sockL.q), Z_FLIP));
+  // acid puddles / gas fog as particles (cheap)
+  if (Math.random() < 0.5) for (const q of ZM.puddles) part({ p: [q.p[0] + rand(-0.5, 0.5), q.p[1] + 0.05, q.p[2] + rand(-0.5, 0.5)], v: [0, rand(0.2, 0.5), 0], t: 0, max: 0.8, s0: 0.25, s1: 0.5, col: [0.45, 0.85, 0.2, 0.45], tile: ATL.SMOKE, add: true, grav: -0.3, drag: 1, rot: rand(0, TAU), vr: 0 });
+}
+// ---------- HUD / radar ----------
+function zHud() {
+  if (!ZM.on) return; const t = Math.max(0, Math.ceil(ZM.t)), tt = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+  const ph = ZM.phase === 'buy' ? (ZM.round === 0 ? 'BERSIAP' : 'JEDA — BELANJA') : ZM.phase === 'wave' ? 'GELOMBANG ' + ZM.round + '/' + Z_WAVES : ZM.phase === 'gas' ? 'BOM GAS!' : 'EVAKUASI ' + ZM.extract;
+  setTxt('zph', ph); setTxt('zt', tt); setTxt('zk', ZM.kills + ' 💀');
+  const zone = ZM.phase === 'buy' ? zInZone(G.player.pos) : null; setTxt('zhint', zNearUse() ? (TOUCH ? 'Ketuk BUKA' : 'Tekan E untuk membuka') : zone ? 'Safe zone ' + zone + ' — ' + (TOUCH ? 'ketuk BELI' : 'tekan B') + ' untuk belanja' : '');
+}
+function zRadar(ctx, P) {
+  if (!ZM.on) return; const t = G.time;
+  for (const z of ZM.zs) if (z.alive) { ctx.fillStyle = z.zType.elite ? '#ff7a1a' : '#d0242a'; ctx.beginPath(); ctx.arc(z.pos[0], z.pos[2], z.zType.elite ? 1.9 : 1.2, 0, TAU); ctx.fill(); }
+  ctx.fillStyle = '#ffd23a'; for (const k of ZM.packs) if (!k.opened && (t * 2) % 1 < 0.7) { ctx.fillRect(k.p[0] - 1.2, k.p[2] - 1.2, 2.4, 2.4); }
+  if (ZM.supply && !ZM.supply.opened) { ctx.fillStyle = '#7dff7a'; ctx.fillRect(ZM.supply.p[0] - 1.5, ZM.supply.p[2] - 1.5, 3, 3); }
+  if (ZM.extract && (t * 1.5) % 1 < 0.6) { const Z = ZM.extract === 'A' ? ZONE_A : ZONE_B; ctx.strokeStyle = '#7dff7a'; ctx.lineWidth = 1.2; ctx.strokeRect(Z[0], Z[1], Z[2] - Z[0], Z[3] - Z[1]); }
+  ctx.strokeStyle = '#b06cff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(ZM.portal[0], ZM.portal[2], 2.2, 0, TAU); ctx.stroke();
+}
+// something to open with E nearby (treasure pack / supply drop) — shows the touch button and a hint
+function zNearUse() {
+  if (!ZM.on) return false; const P = G.player; if (!P.alive) return false;
+  if (ZM.packs.some((k) => !k.opened && distXZ(P.pos, k.p) < 1.7)) return true;
+  return !!(ZM.supply && ZM.supply.landed && !ZM.supply.opened && distXZ(P.pos, ZM.supply.p) < 2);
+}
+
+// ===== Zombie & elite behaviour, hits and damage =====
+function zFace(z, tx, tz, dt, k = 6) { z.yaw = lerpAng(z.yaw, Math.atan2(-(tx - z.pos[0]), -(tz - z.pos[2])), Math.min(1, dt * k)); }
+function zAI(z, dt) {
+  const P = G.player, T = z.zType; z.zFlash = Math.max(0, (z.zFlash || 0) - dt);
+  z.prev[0] = z.pos[0]; z.prev[1] = z.pos[1]; z.prev[2] = z.pos[2];
+  const prevT = z.zT || 0; z.zT = prevT + dt * (z.zRate && z.zClip === z.walk ? z.zRate : 1); z.stateT += dt;
+  const crossed = (t) => prevT < t && z.zT >= t;
+  if (z.zType.elite === 'chainsaw' && z.alive && !z.loop) z.loop = pveLoop('chainsaw_idle', 0);
+  if (z.loop) { const d = dist3(z.pos, AU.lp); z.loop.set(z.alive ? clamp(1 - d / 28, 0, 1) * 0.55 : 0); }
+  if (!z.alive) return;
+  const tgt = P.alive ? P : null, d = tgt ? distXZ(z.pos, tgt.pos) : 99;
+  // groans
+  z.groanT = (z.groanT === undefined ? rand(1, 6) : z.groanT) - dt;
+  if (z.groanT <= 0) { z.groanT = rand(4, 9); if (d < 26) pveSnd(T.elite === 'brute' ? 'brute_step' : 'z_groan', z.pos, 0.55, 24); }
+  if (z.state === 'spawn' || z.state === 'act') {
+    // one-shot clips: attacks fire their contact event once
+    if (z.act && !z.ev && crossed(z.act.t)) { z.ev = true; z.act.fn(); }
+    if (z.stateT >= z.stateEnd) { z.state = 'chase'; z.act = null; }
+    if (z.state === 'act' && tgt && z.act && z.act.face) zFace(z, tgt.pos[0], tgt.pos[2], dt, 3);
+    zMove(z, dt, 0); return;
+  }
+  if (z.state === 'hit') { if (z.stateT >= z.stateEnd) z.state = 'chase'; zMove(z, dt, 0); return; }
+  if (!tgt || ZM.phase === 'gas') { zPlay(z, T.elite ? T.idle : 'Zombie Idle', true); zMove(z, dt, 0); return; }
+  z.atkCd -= dt;
+  const vis = d < 14 && zLOS(z, tgt);
+  // ---- elites ----
+  if (T.elite === 'spitter' && vis && d > 3.5 && d < 12 && z.atkCd <= 0) return zAct(z, 'Spitter Spit', zEv('Spitter Spit', 'spit_release'), () => zSpit(z, tgt), true, 3.2);
+  if (T.elite === 'caller' && d < 16 && z.atkCd <= 0 && (vis || d < 9)) {
+    pveSnd('caller_scream', z.pos, 1, 50);
+    return zAct(z, 'Caller Summon', zEv('Caller Summon', 'summon'), () => { pveSnd('caller_summon', z.pos, 1, 40); for (let i = 0; i < 3; i++) { const a = rand(0, TAU), r = rand(2.2, 4); const p = [z.pos[0] + Math.cos(a) * r, 0, z.pos[2] + Math.sin(a) * r]; const k = navIdx(p[0], p[2]); if (k >= 0 && navOk[k]) zSpawn(pick(['Z01_Zombie', 'Z02_Woman', 'Z03_Worker']), p, true); } }, false, 14);
+  }
+  if (T.elite === 'brute' && d < 2.1 && z.atkCd <= 0) {
+    const slam = Math.random() < 0.45, clip = slam ? 'Brute Attack Slam' : 'Brute Attack Punch';
+    return zAct(z, clip, zEv(clip, slam ? 'slam_contact' : 'punch_contact'), () => { pveSnd(slam ? 'brute_slam' : 'z_bite_impact', z.pos, 1, 30); zMelee(z, slam ? 2.8 : 2.3, slam ? 34 : 24, slam); if (slam) G.shake = Math.max(G.shake || 0, 0.6); }, true, 1.4);
+  }
+  if (T.elite === 'chainsaw' && d < 2.5 && z.atkCd <= 0) {
+    const lunge = d > 1.7, clip = lunge ? 'Chainsaw Attack Lunge' : 'Chainsaw Attack Swing';
+    pveSnd('chainsaw_swing', z.pos, 0.9, 25);
+    return zAct(z, clip, zEv(clip, lunge ? 'lunge_contact' : 'swing_contact'), () => { if (zMelee(z, lunge ? 2.6 : 2.1, lunge ? 50 : 40)) pveSnd('chainsaw_hit', z.pos, 1, 20); }, true, 1.2);
+  }
+  // ---- normal zombies ----
+  if (!T.elite && d < 1.35 && z.atkCd <= 0 && Math.abs(z.pos[1] - tgt.pos[1]) < 1.4) {
+    const bite = Math.random() < 0.4, clip = bite ? 'Zombie Attack Bite' : 'Zombie Attack Swipe';
+    pveSnd('z_attack', z.pos, 0.8, 20);
+    return zAct(z, clip, zEv(clip, bite ? 'bite_contact' : 'swipe_contact'), () => { if (zMelee(z, 1.75, bite ? 14 : 10)) pveSnd('z_bite_impact', z.pos, 0.9, 15); }, true, 0.5);
+  }
+  // ---- chase ----
+  const stopAt = T.elite === 'caller' ? 6 : T.elite === 'spitter' ? 5 : 0.9;
+  if (d < stopAt && vis) { zPlay(z, T.elite ? T.idle : 'Zombie Idle', true); zFace(z, tgt.pos[0], tgt.pos[2], dt); zMove(z, dt, 0); return; }
+  zPlay(z, T.elite ? T.walk : z.walk, true);
+  let tx = tgt.pos[0], tz = tgt.pos[2];
+  if (!(vis && d < 8)) {
+    z.repath -= dt;
+    if (!z.path || z.repath <= 0) { z.path = findPath(z.pos[0], z.pos[2], tx, tz); z.pi = 1; z.repath = rand(0.8, 1.3); }
+    if (z.path && z.pi < z.path.length) { const w = z.path[z.pi]; if (Math.hypot(w[0] - z.pos[0], w[1] - z.pos[2]) < 0.5) z.pi++; const w2 = z.path[Math.min(z.pi, z.path.length - 1)]; tx = w2[0]; tz = w2[1]; }
+  }
+  zFace(z, tx, tz, dt, 5);
+  zMove(z, dt, (T.elite ? T.speed : z.speed) * (z.zRate || 1));
+}
+function zAct(z, clip, t, fn, face, cd) { z.state = 'act'; z.stateT = 0; zPlay(z, clip, false, true); z.stateEnd = CLIPS[clip] ? CLIPS[clip].dur : 1; z.act = { t, fn, face }; z.ev = false; z.atkCd = cd + z.stateEnd; z.path = null; }
+function zMove(z, dt, sp) {
+  const f = [-Math.sin(z.yaw), -Math.cos(z.yaw)], k = Math.min(1, dt * 8);
+  z.vel[0] += (f[0] * sp - z.vel[0]) * k; z.vel[2] += (f[1] * sp - z.vel[2]) * k;
+  const nx = z.pos[0] + z.vel[0] * dt, nz = z.pos[2] + z.vel[2] * dt, ni = navIdx(nx, nz);
+  if (ni >= 0 && navOk[ni] && Math.abs(navH[ni] - z.pos[1]) < 0.75) { z.pos[0] = nx; z.pos[2] = nz; z.pos[1] += (navH[ni] + 0.02 - z.pos[1]) * Math.min(1, dt * 12); }
+  else { z.vel[0] *= 0.3; z.vel[2] *= 0.3; z.repath = 0; }
+  z.rpos = z.pos;
+}
+function zSeparate() {
+  const L = ZM.zs, P = G.player;
+  for (let i = 0; i < L.length; i++) {
+    const a = L[i]; if (!a.alive) continue;
+    for (let j = i + 1; j < L.length; j++) {
+      const b = L[j]; if (!b.alive) continue; const dx = b.pos[0] - a.pos[0], dz = b.pos[2] - a.pos[2], r = a.zType.r + b.zType.r, d2 = dx * dx + dz * dz;
+      if (d2 < r * r && d2 > 1e-6) { const d = Math.sqrt(d2), push = (r - d) * 0.5; a.pos[0] -= dx / d * push; a.pos[2] -= dz / d * push; b.pos[0] += dx / d * push; b.pos[2] += dz / d * push; }
+    }
+    // zombies are solid for the player
+    if (P.alive) { const dx = P.pos[0] - a.pos[0], dz = P.pos[2] - a.pos[2], r = a.zType.r + 0.35, d2 = dx * dx + dz * dz; if (d2 < r * r && d2 > 1e-6 && Math.abs(P.pos[1] - a.pos[1]) < 1.5) { const d = Math.sqrt(d2); P.pos[0] += dx / d * (r - d); P.pos[2] += dz / d * (r - d); } }
+  }
+}
+function zLOS(z, c) { const e = [z.pos[0], z.pos[1] + 1.5, z.pos[2]], t = [c.pos[0], c.pos[1] + 1.4, c.pos[2]], d = v3sub(t, e), L = Math.hypot(d[0], d[1], d[2]); if (L < 0.1) return true; const R = rayMap(e[0], e[1], e[2], d[0] / L, d[1] / L, d[2] / L, L); return !R; }
+// melee hit: player in front and in reach -> damage; returns true if it landed
+function zMelee(z, reach, dmg, area) {
+  const P = G.player; if (!P.alive) return false;
+  const dx = P.pos[0] - z.pos[0], dz = P.pos[2] - z.pos[2], d = Math.hypot(dx, dz); if (d > reach || Math.abs(P.pos[1] - z.pos[1]) > 1.6) return false;
+  const f = [-Math.sin(z.yaw), -Math.cos(z.yaw)]; if (!area && (dx * f[0] + dz * f[1]) / (d || 1) < 0.25) return false;
+  zHurt(P, dmg, z.pos); return true;
+}
+function zHurt(P, dmg, from) {
+  if (!P.alive || ZM.done) return;
+  let d = dmg; if (P.armor > 0) { const a = Math.min(P.armor, d * 0.5); P.armor = Math.round(P.armor - a); d -= a * 0.8; }
+  d = Math.max(1, Math.round(d)); P.hp = Math.max(0, P.hp - d); P.lastHurt = G.time; P.flinch = 1; P.punchP += 2;
+  uiHurt(P, [from[0], from[1] + 1.4, from[2]], d); pveSnd('player_hurt_zombie', null, 0.8);
+  if (P.hp <= 0) { P.alive = false; P.deadT = G.time; P.deathYaw = P.yaw; P.killer = null; onPlayerDeath(P); zEnd(false, 'Kamu tewas'); }
+}
+// ---------- Spitter projectiles & acid puddles ----------
+function zSpit(z, c) {
+  const so = z._sockL && z._root ? m4pt(z._root, z._sockL.p) : null, mouth = z._headL && z._root ? m4pt(z._root, z._headL) : [z.pos[0], z.pos[1] + 1.6, z.pos[2]];
+  const o = so || mouth, t = [c.pos[0], c.pos[1] + 1.1, c.pos[2]], d = v3sub(t, o), L = Math.hypot(d[0], d[2]), tt = L / 13;
+  ZM.spits.push({ p: o.slice(), v: [d[0] / tt, (d[1] + 0.5 * 12 * tt * tt) / tt, d[2] / tt], t: 0 }); pveSnd('spit_fire', o, 1, 30);
+}
+function zSpitsTick(dt) {
+  const P = G.player;
+  for (let i = ZM.spits.length - 1; i >= 0; i--) {
+    const s = ZM.spits[i]; s.t += dt; s.v[1] -= 12 * dt; const np = v3add(s.p, v3s(s.v, dt));
+    if (Math.random() < 0.7) part({ p: s.p.slice(), v: [rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)], grav: 2, drag: 2, t: 0, max: 0.45, s0: 0.18, s1: 0.05, col: [0.55, 0.95, 0.25, 0.9], rot: 0, vr: 0, tile: ATL.SMOKE , add: true });
+    let hit = null;
+    if (P.alive && dist3(np, [P.pos[0], P.pos[1] + 1, P.pos[2]]) < 0.75) hit = 'p';
+    else { const fy = floorAt(np[0], np[2]); if (np[1] <= fy + 0.05 || rayMap(s.p[0], s.p[1], s.p[2], s.v[0], s.v[1], s.v[2], 1) && s.t > 0.1) hit = 'g'; }
+    s.p = np;
+    if (hit || s.t > 3) {
+      ZM.spits.splice(i, 1); pveSnd('spit_impact', s.p, 1, 25);
+      if (hit === 'p') { zHurt(P, 16, s.p); show('#zacid', true); clearTimeout(ZM.acidT); ZM.acidT = setTimeout(() => show('#zacid', false), 1200); }
+      const y = floorAt(s.p[0], s.p[2]); ZM.puddles.push({ p: [s.p[0], y + 0.03, s.p[2]], t: 0, tick: 0 });
+      for (let k = 0; k < 8; k++) part({ p: [s.p[0], y + 0.1, s.p[2]], v: [rand(-1.5, 1.5), rand(0.5, 2), rand(-1.5, 1.5)], grav: 6, drag: 1, t: 0, max: 0.6, s0: 0.2, s1: 0.4, col: [0.5, 0.9, 0.2, 0.8], rot: 0, vr: 0, tile: ATL.SMOKE, add: false });
+    }
+  }
+  for (let i = ZM.puddles.length - 1; i >= 0; i--) {
+    const q = ZM.puddles[i]; q.t += dt; if (q.t > 4) { ZM.puddles.splice(i, 1); continue; }
+    q.tick -= dt; if (q.tick <= 0) { q.tick = 0.5; if (P.alive && distXZ(P.pos, q.p) < 1.2 && Math.abs(P.pos[1] - q.p[1]) < 0.6) zHurt(P, 3, q.p); }
+  }
+}
+// ---------- damage to zombies ----------
+// ray against zombie heads (spheres at the animated Head bone) and bodies (vertical cylinders)
+function rayZombies(o, d, maxT) {
+  if (!ZM.on) return null; let best = maxT, bz = null, head = false;
+  for (const z of ZM.zs) {
+    if (!z.alive) continue; const T = z.zType, h = z.zModel && PVE.models[z.zModel] ? PVE.models[z.zModel].meta.h : 1.75;
+    const hp = z._headL && z._root ? m4pt(z._root, z._headL) : [z.pos[0], z.pos[1] + h * 0.92, z.pos[2]];
+    // head sphere
+    const ox = o[0] - hp[0], oy = o[1] - hp[1], oz = o[2] - hp[2], b = ox * d[0] + oy * d[1] + oz * d[2], c = ox * ox + oy * oy + oz * oz - T.head * T.head, disc = b * b - c;
+    if (disc >= 0) { const t = -b - Math.sqrt(disc); if (t > 0 && t < best) { best = t; bz = z; head = true; } }
+    // body cylinder from feet to just under the head
+    const top = Math.min(hp[1] - T.head, z.pos[1] + h * 0.82), r = T.r;
+    const px = o[0] - z.pos[0], pz = o[2] - z.pos[2], A = d[0] * d[0] + d[2] * d[2], B = px * d[0] + pz * d[2], C = px * px + pz * pz - r * r, D = B * B - A * C;
+    if (A > 1e-8 && D >= 0) { for (const t of [(-B - Math.sqrt(D)) / A, (-B + Math.sqrt(D)) / A]) { if (t <= 0 || t >= best) continue; const y = o[1] + d[1] * t; if (y >= z.pos[1] && y <= top) { best = t; bz = z; head = false; break; } } }
+  }
+  return bz ? { z: bz, head, t: best, p: [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best] } : null;
+}
+function zDamage(z, wid, head, from, mult = 1) {
+  if (!z.alive) return; const T = z.zType;
+  let dmg = (Z_DMG[wid] || 25) * mult;
+  if (head) { if (!T.elite) dmg = 9999; else dmg *= 3; }
+  z.hp -= dmg; z.zFlash = 0.12;
+  if (z.hp <= 0) { zKill(z, from, head); return; }
+  pveSnd(T.elite ? 'z_hit' : 'z_hit', z.pos, 0.6, 18);
+  // hit reaction (not while attacking / spawning)
+  if (z.state === 'chase' || z.state === 'hit') {
+    if (T.elite) { if ((wid === 'runduk' || wid === 'he') && T.elite === 'brute') { z.state = 'hit'; z.stateT = 0; zPlay(z, 'Brute Stagger', false); z.stateEnd = 1.3; } else if (Math.random() < 0.25) { z.state = 'hit'; z.stateT = 0; zPlay(z, T.hit, false); z.stateEnd = 0.45; } }
+    else {
+      const dx = from ? from[0] - z.pos[0] : 0, dz = from ? from[2] - z.pos[2] : 0, a = Math.atan2(-dx, -dz) - z.yaw, s = Math.sin(a), c = Math.cos(a);
+      const clip = Math.abs(c) > Math.abs(s) ? (c > 0 ? 'Zombie Hit Front' : 'Zombie Hit Back') : (s > 0 ? 'Zombie Hit Left' : 'Zombie Hit Right');
+      z.state = 'hit'; z.stateT = 0; zPlay(z, clip, false, true); z.stateEnd = 0.45;
+    }
+  }
+}
+function zKill(z, from, head, gas) {
+  if (!z.alive) return; const T = z.zType; z.alive = false; z.deadT = G.time; z.state = 'dead'; z.vel = [0, 0, 0];
+  let clip = T.death;
+  if (!T.elite) { if (head) clip = 'Zombie Death Headshot'; else { const fx = from ? from[0] - z.pos[0] : 0, fz = from ? from[2] - z.pos[2] : 0, front = (fx * -Math.sin(z.yaw) + fz * -Math.cos(z.yaw)) > 0; clip = front ? 'Zombie Death Back' : 'Zombie Death Forward'; } }
+  zPlay(z, clip, false);
+  pveSnd(T.elite === 'brute' ? 'brute_death' : T.elite === 'spitter' ? 'spitter_death' : T.elite === 'caller' ? 'caller_death' : T.elite === 'chainsaw' ? 'chainsaw_death' : 'z_death', z.pos, 0.9, 30);
+  if (!gas) { ZM.kills++; const P = G.player; P.money = Math.min(16000, P.money + (T.elite ? T.money : head ? 75 : 50)); }
+  if (z.loop) setTimeout(() => { if (z.loop) { z.loop.stop(); z.loop = null; } }, 600);
+}
+// bullets: called from fireRay; returns true if a zombie was hit before the wall / other targets
+function zBullet(c, w, eye, dir, maxT) {
+  const H = rayZombies(eye, dir, maxT); if (!H) return null;
+  zDamage(H.z, w.id, H.head, eye); fxBlood(H.p, dir); AU.flesh(H.p, H.head, false, c === G.player);
+  return H;
+}
+function zKnife(c, heavy, eye, f, range) {
+  if (!ZM.on) return false; let best = null, bd = 9;
+  for (const z of ZM.zs) {
+    if (!z.alive) continue; const dx = z.pos[0] - eye[0], dy = z.pos[1] + 1.1 - eye[1], dz = z.pos[2] - eye[2], d = Math.hypot(dx, dy, dz);
+    if (d > range + z.zType.r + 0.3) continue; if ((dx * f[0] + dy * f[1] + dz * f[2]) / d < 0.65) continue; if (d < bd) { bd = d; best = z; }
+  }
+  if (!best) return false;
+  zDamage(best, 'knife', false, eye, heavy ? 2 : 1); AU.knife(c.pos, 'flesh', true); fxBlood([best.pos[0], best.pos[1] + 1.2, best.pos[2]], f); return true;
+}
+function zExplosion(p, r, dmg) {
+  if (!ZM.on) return;
+  for (const z of ZM.zs) { if (!z.alive) continue; const d = dist3(p, [z.pos[0], z.pos[1] + 1, z.pos[2]]); if (d < r) zDamage(z, 'he', false, p, (dmg * (1 - d / r)) / 25); }
 }
 
 // ===== Bot AI =====
@@ -3997,6 +4555,7 @@ function buildDynamic(cam) {
   const bb = RS.bb; SKIN_LIST.length = 0; WQ.length = 0; WPN_MAIN = true;
   for (const c of G.chars) if (c !== cam.self) { if (!queueSkinned(bb, c, true)) drawChar(bb, c); }
   hostRender(bb);
+  if (G.zombies) for (const z of G.zombies) { z.rpos = z.pos; queueSkinned(bb, z, true); }
   for (const it of G.items) { M4.trs(_root, it.pos[0], it.pos[1] + 0.05, it.pos[2], it.yaw, 0, it.rest ? PI / 2 : 0, 1, 1, 1); gun3p(bb, _root, it.w); }
   const B = G.bomb;
   if (B.state === 'dropped' || B.state === 'planted' || B.state === 'defused') {
@@ -4079,6 +4638,17 @@ function vmArm(bb, h, e, sleeve, glove, gs) {
   const d = v3sub(h, e), L = Math.hypot(d[0], d[1], d[2]) - 0.035, n = v3n(d), c = v3add(e, v3s(n, L / 2));
   bx(bb, _vr, c[0], c[1], c[2], 0.062, 0.062, L, sleeve, -Math.asin(clamp(n[1], -1, 1)), Math.atan2(n[0], n[2]));
 }
+// CS 1.6 style knife: held upright in the right fist at the bottom right; light attack = horizontal slash
+// right-to-left with the arm reaching forward, heavy attack = forward stab. Keys: [t, dx, dy, dz, rx, ry, rz]
+const KNIFE_IDLE = [0, 0, 0, 0, 1.42, -0.12, 0.12];
+const KNIFE_SLASH = [KNIFE_IDLE, [0.18, 0.05, 0.03, 0.05, 0.2, 1.15, 2.6], [0.42, -0.12, 0.085, -0.13, 0.06, 1.5, 3.0], [0.6, -0.2, 0.06, -0.1, 0.1, 1.75, 3.05], [1, ...KNIFE_IDLE.slice(1)]];
+const KNIFE_STAB = [KNIFE_IDLE, [0.25, 0.03, 0.02, 0.08, 0.05, 0.55, 3.0], [0.5, -0.08, 0.07, -0.2, -0.08, 0.42, 3.05], [0.7, -0.06, 0.06, -0.16, -0.04, 0.45, 3.0], [1, ...KNIFE_IDLE.slice(1)]];
+function knifePose(t, heavy) {
+  if (!(t >= 0 && t < 1)) return KNIFE_IDLE.slice(1);
+  const K = heavy ? KNIFE_STAB : KNIFE_SLASH; let i = 0; while (i < K.length - 2 && t > K[i + 1][0]) i++;
+  const a = K[i], b = K[i + 1], u = sstep(0, 1, (t - a[0]) / (b[0] - a[0]));
+  return a.slice(1).map((v, k) => v + (b[k + 1] - v) * u);
+}
 function drawViewmodel(c) {
   const bb = RS.bbV; bb.reset(); WQV.length = 0; const it = c.item(); if (!it) return null;
   const wid = it.w, w = WPN[wid], mdl = chrModelFor(c), pal = mdl && mdl.vm ? mdl.vm : lookOf(c), vm = c.vm, now = G.time;
@@ -4088,10 +4658,12 @@ function drawViewmodel(c) {
   const rp = c.reloading > 0 && w.type === 'gun' ? clamp(1 - c.reloading / w.reload, 0, 1) : -1;
   const rl = rp >= 0 ? (w.shellReload ? 0.35 : sstep(0, 0.12, rp) * (1 - sstep(0.86, 1, rp)) + (rp > 0.76 && rp < 0.9 ? Math.sin((rp - 0.76) / 0.14 * PI) * 0.25 : 0)) : 0, k = vm.kick;
   VMA.on = !VMA.off && !!(wpnModel(wid) && mdl && mdl.v2 && CLIPS['Rifle Idle']); VMA.skin = null;
-  const base = w.type === 'gun' ? (w.cls === 'pistol' ? [0.12, -0.135, -0.44] : [0.15, -0.16, -0.46]) : w.type === 'bomb' ? [0.1, -0.2, -0.4] : w.type === 'knife' ? (VMA.on ? [0.13, -0.12, -0.5] : [0.17, -0.16, -0.4]) : (VMA.on ? [0.12, -0.12, -0.44] : [0.15, -0.15, -0.36]);
+  const base = w.type === 'gun' ? (w.cls === 'pistol' ? [0.12, -0.135, -0.44] : [0.15, -0.16, -0.46]) : w.type === 'bomb' ? [0.1, -0.2, -0.4] : w.type === 'knife' ? (VMA.on ? [0.175, -0.195, -0.38] : [0.17, -0.16, -0.4]) : (VMA.on ? [0.12, -0.12, -0.44] : [0.15, -0.15, -0.36]);
+  VMA.sway[0] = bxo + vm.swayX * 0.6; VMA.sway[1] = byo + vm.swayY * 0.6;
   let ox = base[0] + bxo + vm.swayX - rl * 0.075, oy = base[1] + byo + vm.swayY - dr * 0.28 + rl * 0.035, oz = base[2] + k * 0.05 + rl * 0.05;
   let rx = k * (w.cls === 'pistol' ? 0.25 : 0.08) - dr * 0.8 + rl * 0.14, ry = vm.swayX * 2 + rl * 0.3, rz = rl * 0.38;
-  if (w.type === 'knife') { ry -= 0.25; rz += 0.1; const t = (now - vm.knifeT) / (vm.knifeHeavy ? 0.6 : 0.35); if (t >= 0 && t < 1) { const s = Math.sin(t * PI); if (vm.knifeHeavy) { rx += s * 0.9; oz -= s * 0.12; oy += s * 0.05; } else { ry += s * 1.3; rz -= s * 0.8; ox -= s * 0.12; } } }
+  if (w.type === 'knife' && VMA.on) { const kp = knifePose((now - vm.knifeT) / (vm.knifeHeavy ? 0.6 : 0.42), vm.knifeHeavy); ox += kp[0]; oy += kp[1]; oz += kp[2]; rx += kp[3]; ry += kp[4]; rz += kp[5]; }
+  else if (w.type === 'knife') { { ry -= 0.25; rz += 0.1; } const t = (now - vm.knifeT) / (vm.knifeHeavy ? 0.6 : 0.35); if (t >= 0 && t < 1) { const s = Math.sin(t * PI); if (vm.knifeHeavy) { rx += s * 0.9; oz -= s * 0.12; oy += s * 0.05; } else { ry += s * 1.3; rz -= s * 0.8; ox -= s * 0.12; } } }
   let hideNade = false;
   if (w.type === 'nade') { if (c.nadeArm) { oy += 0.06; rx -= 0.4; oz += 0.06; } const t = (now - vm.throwT) / 0.35; if (t >= 0 && t < 1) { oz -= t * 0.4; oy += Math.sin(t * PI) * 0.15; hideNade = t > 0.15; } }
   if (w.type === 'bomb' && c.planting > 0) { oy -= 0.08; rx -= 0.5; }
@@ -4235,7 +4807,7 @@ function renderFrame(cam) {
   M4.lookAt(RS.view, e, [e[0] + f[0], e[1] + f[1], e[2] + f[2]], [0, 1, 0]);
   M4.mul(RS.vp, RS.proj, RS.view); M4.invert(RS.inv, RS.vp);
   RS.R[0] = RS.view[0]; RS.R[1] = RS.view[4]; RS.R[2] = RS.view[8]; RS.U[0] = RS.view[1]; RS.U[1] = RS.view[5]; RS.U[2] = RS.view[9];
-  const bb = RS.bb; bb.reset(); buildDynamic(cam); bb.upload();
+  const bb = RS.bb; bb.reset(); buildDynamic(cam); bb.upload(); zScene();
   const shOn = r.shadowTex ? 1 : 0, fogD = NIGHT ? 0.012 : 0.0045; computeLights(e); RS.fxTint = NIGHT ? 0.32 : 1;
   if (shOn) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, r.shadowFB); gl.viewport(0, 0, r.shadowSize, r.shadowSize); gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -4329,6 +4901,7 @@ function drawRadar(ctx, size, P, yaw) {
     ctx.fillStyle = mate ? (c.team === 'T' ? '#f0b040' : '#6cc3d6') : '#ff3b2f'; ctx.beginPath(); ctx.arc(c.rpos[0], c.rpos[2], rr, 0, TAU); ctx.fill();
     if (mate && c.inv[5]) { ctx.strokeStyle = '#ff7b1c'; ctx.lineWidth = 0.5; ctx.stroke(); }
   }
+  zRadar(ctx, P);
   for (const h of HOST.list) if (h.state !== 'saved') { ctx.fillStyle = h.state === 'follow' ? '#9cff7a' : '#ffe14a'; ctx.fillRect(h.pos[0] - 0.9, h.pos[2] - 0.9, 1.8, 1.8); }
   if (HOSTAGE && RESCUE_Z) { ctx.strokeStyle = 'rgba(120,255,140,.55)'; ctx.lineWidth = 0.5; ctx.strokeRect(RESCUE_Z[0], RESCUE_Z[1], RESCUE_Z[2] - RESCUE_Z[0], RESCUE_Z[3] - RESCUE_Z[1]); }
   if ((B.state === 'dropped' && me.team === 'T') || B.state === 'planted') { const on = B.state === 'dropped' || (G.time * 4 | 0) % 2; if (on) { ctx.fillStyle = B.state === 'planted' ? '#ff2a1a' : '#ff9a3c'; ctx.fillRect(B.pos[0] - 1.1, B.pos[2] - 1.1, 2.2, 2.2); } }
@@ -4475,11 +5048,13 @@ function queueSkinned(bb, c, mainPass) {
   const M = chrModelFor(c); if (!M) return false;
   const P = c.rpos; const dtA = clamp(G.time - (c._yt === undefined ? G.time : c._yt), 0, 0.1); c._yt = G.time;
   c._ry = c._ry === undefined ? c.yaw : lerpAng(c._ry, c.yaw, 1 - Math.exp(-dtA * 20)); let yaw = c._ry, fall = 0, roll = 0, lift = 0;
-  if (!c.alive && M.v2) yaw = c.deathYaw;
+  if (c.zModel) yaw = c._ry = c.yaw;
+  else if (!c.alive && M.v2) yaw = c.deathYaw;
   else if (!c.alive) { const t = clamp((G.time - c.deadT) / 0.7, 0, 1), e = t * t; fall = e * c.fallDir * PI / 2; roll = e * c.fallRoll; lift = Math.sin(e * PI / 2) * 0.13; yaw = c.deathYaw; }
   const root = M4.create(); M4.trs(root, P[0], P[1] + lift, P[2], yaw, fall, roll, 1, 1, 1);
-  const r = M.v2 ? chrPose2(c, M, root) : chrPose(c, M, root);
-  SKIN_LIST.push({ M, bones: r.bones, root, main: mainPass, tint: c._tint || (c._tint = chrTint(c)) });
+  const r = c.zModel ? zombiePose(c, M) : M.v2 ? chrPose2(c, M, root) : chrPose(c, M, root);
+  SKIN_LIST.push({ M, bones: r.bones, root, main: mainPass, tint: c.zFlash > 0 ? c.zFlashTint : c._tint || (c._tint = chrTint(c)), tex: c.zTex || null });
+  if (c.zModel) { c._pose = r; c._root = root; }
   if (r.gun && mainPass !== null) {
     const wid = c.wid(); gun3p(bb, r.gun, wid, !r.magGun);
     const wm = wpnModel(wid);
@@ -4502,13 +5077,17 @@ function drawSkinned(depth) {
   const r = RS.r, gl = r.gl, pr = depth ? r.P.skinD : r.P.skin; if (!pr) return;
   gl.useProgram(pr.p);
   if (depth) gl.uniformMatrix4fv(pr.u.uLVP, false, RS.lvp);
-  let last = null;
+  let last = null, lastT = null;
   for (const s of SKIN_LIST) {
     if (!depth && !s.main) continue;
     if (s.M !== last) {
       last = s.M; gl.bindVertexArray(s.M.vao);
-      if (!depth) { gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, s.M.base); gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, s.M.nrm); gl.uniform1f(pr.u.uNS, s.M.meta.nscale || 1); }
+      if (!depth) {
+        gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, s.M.nrm); gl.uniform1f(pr.u.uNS, s.M.meta.nscale || 1);
+        gl.activeTexture(gl.TEXTURE17); gl.bindTexture(gl.TEXTURE_2D, s.M.emit || null); gl.uniform1f(pr.u.uEmK, s.M.emit ? (NIGHT ? 1.7 : 0.7) : 0); lastT = null;
+      }
     }
+    if (!depth && (s.tex || s.M.base) !== lastT) { lastT = s.tex || s.M.base; gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, lastT); }
     if (!depth) gl.uniform3fv(pr.u.uTint, s.tint);
     gl.uniformMatrix4fv(pr.u.uM, false, s.root); gl.uniformMatrix4fv(pr.u.uB, false, s.bones);
     gl.drawElements(gl.TRIANGLES, s.M.ni, gl.UNSIGNED_SHORT, 0);
@@ -4520,13 +5099,15 @@ function drawSkinned(depth) {
 const CLIPS = {};
 function loadClips() {
   const el = document.getElementById('anim-data'); if (!el) return false;
-  const meta = JSON.parse(el.dataset.anim), bytes = b64bytes(el.textContent.trim()), nb = meta.nb;
-  for (const c of meta.clips) {
-    const n = c.nf * nb * 4, q = new Int16Array(bytes.buffer.slice(c.off, c.off + n * 2)), R = new Float32Array(n);
-    for (let i = 0; i < n; i++) R[i] = q[i] / 32767;
-    CLIPS[c.n] = { nf: c.nf, dur: c.dur, nb, R, T: new Float32Array(bytes.buffer.slice(c.tOff, c.tOff + c.nf * 12)) };
-  }
+  const meta = JSON.parse(el.dataset.anim); loadClipsFrom(meta.clips, b64bytes(el.textContent.trim()), meta.nb);
   CLIPS._bones = meta.bones; return true;
+}
+function loadClipsFrom(list, bytes, nb) {
+  for (const c of list) {
+    const n = c.nf * nb * 4, q = new Int16Array(bytes.buffer.slice(bytes.byteOffset + c.off, bytes.byteOffset + c.off + n * 2)), R = new Float32Array(n);
+    for (let i = 0; i < n; i++) R[i] = q[i] / 32767;
+    CLIPS[c.n] = { nf: c.nf, dur: c.dur, nb, R, T: new Float32Array(bytes.buffer.slice(bytes.byteOffset + c.tOff, bytes.byteOffset + c.tOff + c.nf * 12)) };
+  }
 }
 // accumulate a weighted clip sample into Q (quats) and T (hips translation)
 function accClip(Q, T, clip, t, loop, w, mask) {
@@ -4659,12 +5240,40 @@ function chrPose2(c, M, root) {
   return res;
 }
 function A_none() { /* no support point on this weapon: keep the clip's own left-hand pose */ }
+// ----- zombies / monsters: one clip at a time (c.zClip, c.zT), cross-faded from the previous clip -----
+const _ZQ = new Float32Array(52 * 4), _ZT = new Float32Array(3);
+function zombiePose(c, M) {
+  const nb = M.nb, B = M.B, P0 = M.P0, s = M.meta.s;
+  _Q.fill(0); _T.fill(0);
+  const cl = CLIPS[c.zClip], loop = !!c.zLoop, fade = c.zPrev && CLIPS[c.zPrev] ? clamp(c.zT / 0.2, 0, 1) : 1;
+  if (fade < 1) accClip(_Q, _T, CLIPS[c.zPrev], c.zPrevT || 0, !!c.zPrevLoop, 1 - fade);
+  accClip(_Q, _T, cl, loop ? c.zT : Math.min(c.zT, cl ? cl.dur - 0.001 : 0), loop, fade);
+  normQ(_Q, nb);
+  if (fade >= 1 || !c.zPrev) { /* hips translation fully from the current clip */ }
+  const D = new Array(nb), p = new Array(nb);
+  for (let b = 0; b < nb; b++) {
+    const q = [_Q[b * 4], _Q[b * 4 + 1], _Q[b * 4 + 2], _Q[b * 4 + 3]], pa = B[b].p;
+    if (pa < 0) { D[b] = q; p[b] = [loop ? 0 : _T[0] * s, _T[1] * s, loop ? 0 : _T[2] * s]; continue; }
+    p[b] = v3add(p[pa], qRot(D[pa], v3sub(P0[b], P0[pa]))); D[b] = qMul(D[pa], q);
+  }
+  // head position (hit detection) and weapon socket (chainsaw prop / spit origin), model space
+  c._headL = p[M.idx.Head]; const so = M.meta.sockets && (M.meta.sockets.WeaponSocket || M.meta.sockets.MouthSocket);
+  if (so) { const hb = so.b; c._sockL = { q: qMul(D[hb], so.r), p: v3add(p[hb], qRot(D[hb], so.t)) }; }
+  const out = c._skin && c._skin.length === nb * 16 ? c._skin : (c._skin = new Float32Array(nb * 16));
+  for (let b = 0; b < nb; b++) {
+    qMat(_qm, D[b], [0, 0, 0]); const P = P0[b], q = p[b];
+    _qm[12] = q[0] - (_qm[0] * P[0] + _qm[4] * P[1] + _qm[8] * P[2]); _qm[13] = q[1] - (_qm[1] * P[0] + _qm[5] * P[1] + _qm[9] * P[2]); _qm[14] = q[2] - (_qm[2] * P[0] + _qm[6] * P[1] + _qm[10] * P[2]);
+    out.set(_qm, b * 16);
+  }
+  return { bones: out, gun: null };
+}
+function zPlay(c, name, loop, force) { if (c.zClip === name && !force) return; c.zPrev = c.zClip; c.zPrevT = c.zT || 0; c.zPrevLoop = c.zLoop; c.zClip = name; c.zLoop = !!loop; c.zT = 0; }
 
 // ===== First-person arms from the character's own rigged mesh (replaces the box arms) =====
 // Right hand: pinned to the weapon exactly as in third person (WeaponSocket). Left hand: palm on the point the
 // viewmodel code asks for (Support, reload path, pin, bomb). Shoulders sit just below/behind the camera, two-bone IK
 // solves the elbows, fingers keep the idle clip's grip. Every other bone is collapsed out of sight.
-const VMA = { on: false, hL: null, sup: null, G0: [0, 0, 0], skin: null };
+const VMA = { on: false, hL: null, sup: null, G0: [0, 0, 0], skin: null, sway: [0, 0] };
 const VMA_S = { R: [0.34, -0.42, 0.02], L: [-0.27, -0.42, 0.02] }, VMA_HIDE = [-0.32, -0.8, 0.0];
 function m4q(m) {
   const t = m[0] + m[5] + m[10]; let x, y, z, w;
@@ -4692,11 +5301,31 @@ function vmBase(M, kind, wid) {
   // left support hand: palm up under the handguard (rifles) or cupping the grip (pistols), in weapon/mount space
   const w = WPN[wid];
   if (w && w.type === 'gun') res.lq = vmHandFrame(M, 'Left', kind === 'pistol' ? VMA_LF.pistol : VMA_LF.rifle);
+  if (w && (w.type === 'knife' || w.type === 'nade')) {
+    res.rq = vmHandFrame(M, 'Right', VMA_RF[w.type]); res.fist = vmFist(M, w.type === 'knife' ? 1 : 0.7);
+    // centre of the closed fist relative to the hand bone: along the knuckles, a little toward the palm
+    if (w.type === 'knife') { res.lqKnife = vmHandFrame(M, 'Left', [[0.2, 0.5, -0.85], [0.1, 0.9, 0.35]]); res.fistL = vmFist(M, 0.38, 'Left'); }
+    res.fistOff = v3add(v3s(v3sub(P0[I.RightMiddle1], P0[I.RightHand]), 0.8), [0, -0.032, 0]);
+  }
   return (M._vmb[key] = res);
 }
 // rotation for a bone whose rest vector `rest` must point along `dir`, keeping the twist of `ideal`
 // rotation that takes the rest hand (fingers f0, index-side s0) to fingers f1 / index-side s1
-const VMA_RF = [[-0.35, 0.8, 0.1], [0, 0.05, -1]]; // right fist around a knife / grenade (index side toward the front)
+// right fist for the knife / grenade, in weapon space (knife blade = -Z): knuckles along -Y, index side toward the blade, palm facing left
+const VMA_RF = { knife: [[0, -1, 0.12], [0, 0, -1]], nade: [[0, -1, 0.2], [0, 0.1, -1]] };
+// closed fist: each finger segment bent toward the palm (rest-space axes), thumb wraps over the index
+function vmFist(M, amt, side = 'Right') {
+  const P0 = M.P0, I = M.idx, out = {}, palmN = [0, -1, 0];
+  for (const f of ['Index', 'Middle', 'Ring', 'Little', 'Thumb']) {
+    const th = f === 'Thumb', a = [1.25, 1.45, 1.0].map((x) => x * amt * (th ? 0.45 : 1));
+    for (let k = 1; k <= 3; k++) {
+      const b = I[side + f + k], nx = I[side + f + Math.min(k + 1, 3)]; if (b === undefined) continue;
+      const dir = k < 3 ? v3n(v3sub(P0[nx], P0[b])) : v3n(v3sub(P0[b], P0[I[side + f + 2]]));
+      const ax = v3n(v3cross(dir, th ? [0, -0.6, -0.8] : palmN)); out[b] = qAx(ax[0], ax[1], ax[2], a[k - 1]);
+    }
+  }
+  return out;
+}
 const VMA_LF = { rifle: [[1, 0.2, 0.05], [0, 0.1, -1]], pistol: [[0.75, -0.55, -0.2], [0, 0.35, -1]] };
 function vmHandFrame(M, side, fs) {
   const P0 = M.P0, I = M.idx, fr = (f, s) => { const x = v3n(f), z = v3n(v3cross(x, s)), y = v3cross(z, x); return [x, y, z]; };
@@ -4730,7 +5359,7 @@ function vmArmsPose(c, M, base, Hq, Hp, PL, HLq, WL) {
   // fingers keep the idle clip's grip
   for (let b = 0; b < nb; b++) {
     if (D[b] || !/Index|Middle|Ring|Little|Thumb/.test(B[b].n)) continue; const pa = B[b].p;
-    p[b] = v3add(p[pa], qRot(D[pa], v3sub(P0[b], P0[pa]))); D[b] = qMul(D[pa], L[b]);
+    p[b] = v3add(p[pa], qRot(D[pa], v3sub(P0[b], P0[pa]))); D[b] = qMul(D[pa], base.fist && base.fist[b] ? base.fist[b] : base.fistL && base.fistL[b] ? base.fistL[b] : L[b]);
   }
   const out = c._vmSkin && c._vmSkin.length === nb * 16 ? c._vmSkin : (c._vmSkin = new Float32Array(nb * 16));
   const hide = v3s(v3add(VMA_S.R, VMA_S.L), 0.5); hide[1] -= 0.25; hide[2] += 0.3;
@@ -4748,12 +5377,13 @@ function vmArmsBuild(c) {
   VMA.skin = null; if (!VMA.on) return;
   const M = chrModelFor(c), kind = holdKind(c) === 'rifle' ? 'rifle' : 'pistol', base = vmBase(M, kind, c.wid());
   const Wq = m4q(_vr), G0 = VMA.G0; let Hq = qMul(Wq, base.hq), Hp = m4pt(_vr, v3add(G0, base.hp));
-  if (base.rq) { const wm = wpnModel(c.wid()); Hq = qMul(Wq, base.rq); Hp = v3sub(m4pt(_vr, v3add(G0, v3add(wpnPt(wm, 'Grip', [0, 0, 0]), [0.012, 0, 0.0]))), qRot(Hq, base.palmR)); }
+  if (base.rq) { const wm = wpnModel(c.wid()); Hq = qMul(Wq, base.rq); Hp = v3sub(m4pt(_vr, v3add(G0, wpnPt(wm, 'Grip', [0, 0, 0]))), qRot(Hq, base.fistOff)); }
   const PL = VMA.hL ? m4pt(_vr, VMA.hL) : VMA_HIDE;
   if (VMA.hL && c.ads) PL[1] -= 0.018 * c.ads; // support hand a little lower when aiming so the fingers clear the sights
   // guns: left hand keeps the third-person support grip, moved along the reload / pump path
   let HLq = null, WL = null;
   if (base.lq && VMA.hL && VMA.sup) { HLq = qMul(Wq, base.lq); WL = v3sub(PL, qRot(HLq, base.palmL)); }
+  else if (base.lqKnife) { HLq = base.lqKnife; const L0 = [-0.17 + VMA.sway[0], -0.245 + VMA.sway[1], -0.38]; WL = v3sub(L0, qRot(HLq, base.palmL)); }
   VMA.skin = { M, bones: vmArmsPose(c, M, base, Hq, Hp, PL, HLq, WL), tint: c._tint || (c._tint = chrTint(c)) };
 }
 const _I4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -4776,7 +5406,7 @@ const UI = { buyOpen: false, boardOpen: false, radioOpen: false, locked: false, 
 const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 function setTxt(id, v) { if (UI.cache[id] === v) return; UI.cache[id] = v; const el = document.getElementById(id); if (el) el.textContent = v; }
 function show(el, on) { (typeof el === 'string' ? $(el) : el).classList.toggle('hidden', !on); }
-function loadSettings() { try { const s = JSON.parse(localStorage.getItem('og_set') || '{}'); for (const k in SET) if (s[k] !== undefined && typeof s[k] === typeof SET[k]) SET[k] = s[k]; } catch (e) { /* storage unavailable */ } }
+function loadSettings() { try { const s = JSON.parse(localStorage.getItem('og_set') || '{}'); for (const k in SET) if (s[k] !== undefined && typeof s[k] === typeof SET[k]) SET[k] = s[k]; if (SET.gmode === 'zombie') { SET.map = 'pasir'; SET.night = true; } } catch (e) { /* storage unavailable */ } }
 function saveSettings() { try { localStorage.setItem('og_set', JSON.stringify(SET)); } catch (e) { /* storage unavailable */ } }
 function bindSeg(root) {
   root.querySelectorAll('.seg').forEach((seg) => {
@@ -4869,6 +5499,7 @@ function refreshBuy() {
 }
 function doBuy(id) { if (buy(G.player, id)) { AU.buy(); refreshBuy(); } else AU.deny(); }
 function openBuy() {
+  if (G.zmode) { zOpenShop(); return; }
   const P = G.player; if (G.state !== 'play' || !P.alive) return;
   if (!canBuy(P)) { uiMsg('', G.time > G.buyUntil ? 'Waktu beli sudah habis' : 'Kembali ke zona spawn untuk membeli', '', 1.8); AU.deny(); return; }
   UI.buyOpen = true; buildBuy(); show('#buy', true); UI.m0 = UI.m2 = false;
@@ -4925,6 +5556,7 @@ function resumeGame() {
   if (!TOUCH) { const wait = 1150 - (performance.now() - (UI.unlockAt || 0)); if (wait > 0) setTimeout(() => { if (G.state === 'play' && !UI.locked) lockPointer(); }, wait); else lockPointer(); }
 }
 function toMenu() {
+  if (ZM.on) zStop();
   netClose();
   G.state = 'menu'; show('#pause', false); show('#end', false); show('#hud', false); show('#touch', false); show('#menu', true); closeBuy(true); showBoard(false);
   if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); } AU.setAmb(false);
@@ -4933,7 +5565,9 @@ function tryFullscreen() { try { const d = document.documentElement; const f = d
 function startGame() {
   AU.init(); AU.setVol(SET.vol); G.autopilot = false;
   if (NET.client) return;
-  if (NET.host) { if (!netStartMatch()) return; } else newMatch();
+  if (NET.host) { if (!netStartMatch()) return; }
+  else if (SET.gmode === 'zombie' && PVE.ready) zStart();
+  else { if (ZM.on) zStop(); newMatch(); if (SET.gmode === 'zombie') uiMsg('', 'Mode zombie butuh file pve.pak di GitHub — main mode biasa dulu', 'bad', 4); }
   G.state = 'play';
   show('#menu', false); show('#end', false); show('#pause', false); show('#dlgNet', false); show('#hud', true); UI.cache = {};
   $('#feed').innerHTML = '';
@@ -4969,6 +5603,7 @@ function setupInput() {
     if (G.state === 'pause') { if (code === 'Escape') resumeGame(); return; }
     if (e.repeat) return;
     UI.keys[code] = true; const P = G.player;
+    if (ZM.on && $('#zshop').offsetParent) { const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(code); if (i >= 0) { zBuy(i); return; } if (code === 'KeyB' || code === 'Escape') { zCloseShop(); return; } }
     if (UI.buyOpen) { const i = SHOP_KEYS.indexOf(code); if (i >= 0) { doBuy(SHOP_FLAT[i]); return; } if (code === 'KeyB' || code === 'Escape') { closeBuy(); return; } }
     if (UI.radioOpen) { const m = { Digit1: 'follow', Digit2: 'A', Digit3: 'B', Digit4: 'hold' }[code]; if (m) { radioCmd(m); closeRadio(); return; } if (code === 'KeyZ' || code === 'Escape') { closeRadio(); return; } }
     switch (code) {
@@ -5090,6 +5725,7 @@ function computeCamera(dt) {
 // ----- HUD -----
 function hudUpdate(dt) {
   if (G.state === 'menu') return;
+  zHud();
   const P = G.player, S = G.camChar && G.camChar.alive ? G.camChar : P, R = G.round, tEl = $('#timer');
   if (R.phase === 'planted') { setTxt('timer', 'BOM'); tEl.classList.add('bomb'); }
   else { tEl.classList.remove('bomb'); if (R.phase !== 'end') UI.lastT = R.t; const t = Math.max(0, Math.ceil(R.phase === 'end' ? (UI.lastT || 0) : R.t)); setTxt('timer', Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0')); }
@@ -5143,9 +5779,9 @@ function hudUpdate(dt) {
   if (UI.boardOpen) { UI.boardT -= dt; if (UI.boardT <= 0) { UI.boardT = 0.5; renderBoard(); } }
   UI.radarT -= dt; if (UI.radarT <= 0) { UI.radarT = 1 / 30; const rc = $('#radar'), sz = Math.round(rc.clientWidth * Math.min(2, window.devicePixelRatio || 1)); if (rc.width !== sz) { rc.width = sz; rc.height = sz; } drawRadar(rc.getContext('2d'), sz, S, CAM.yaw); }
   if (TOUCH) {
-    show('#tBuy', P.alive && canBuy(P)); show('#tScope', P.alive && w && (w.type === 'gun' || w.type === 'knife' || w.type === 'nade')); show('#tDrop', P.alive && (P.cur === 1 || P.cur === 2 || P.cur === 5));
+    show('#tBuy', P.alive && (canBuy(P) || zCanShop())); show('#tScope', P.alive && w && (w.type === 'gun' || w.type === 'knife' || w.type === 'nade')); show('#tDrop', P.alive && (P.cur === 1 || P.cur === 2 || P.cur === 5));
     $('#tScope').textContent = w && w.type === 'knife' ? 'TUSUK' : w && w.type === 'nade' ? 'LEMPAR\nPELAN' : 'BIDIK'; $('#tUse').textContent = lookItem(P) ? 'AMBIL' : 'E';
-    const nearB = P.team === 'CT' && G.bomb.state === 'planted' && distXZ(P.pos, G.bomb.pos) < 1.8; show('#tUse', P.alive && (nearB || !!lookItem(P) || (P.cur === 5 && inZoneP(P.pos))));
+    const nearB = P.team === 'CT' && G.bomb.state === 'planted' && distXZ(P.pos, G.bomb.pos) < 1.8; const zU = zNearUse(); if (zU) $('#tUse').textContent = 'BUKA'; show('#tUse', P.alive && (zU || nearB || !!lookItem(P) || (P.cur === 5 && inZoneP(P.pos))));
     show('#tNade', P.alive && P.inv[4].length > 0);
   }
 }
@@ -5197,7 +5833,7 @@ function boot() {
 async function bootRun() {
   const bar = $('#ldBar'), txt = $('#ldTxt'), pct = $('#ldPct'), t0 = performance.now(); let texs = null, atlas = null;
   const steps = [['Membuat tekstur', () => { texs = genTextures(); }], ['Membuat ikon & efek', () => { atlas = genAtlas(); }], ...MAP_STEPS,
-    ['Menyiapkan grafis 3D', () => renderInit($('#cv'), texs, atlas)], ['Memuat karakter 3D', () => loadChars(RS.r).catch((e) => { console.warn('karakter gagal dimuat', e); CHR.ready = false; })], ['Memuat senjata 3D', () => loadWeapons(RS.r).catch((e) => { console.warn('senjata gagal dimuat', e); WMOD.ready = false; })], ['Memuat efek ledakan', () => loadFxBook(RS.r).catch(() => {})], ['Memuat map 3D', () => loadMap3D(RS.r).catch((e) => { console.warn('map 3D tidak dimuat, pakai map kotak', e); MAP3D.ready = false; })], ['Menggambar radar', () => buildRadarImage()],
+    ['Menyiapkan grafis 3D', () => renderInit($('#cv'), texs, atlas)], ['Memuat karakter 3D', () => loadChars(RS.r).catch((e) => { console.warn('karakter gagal dimuat', e); CHR.ready = false; })], ['Memuat senjata 3D', () => loadWeapons(RS.r).catch((e) => { console.warn('senjata gagal dimuat', e); WMOD.ready = false; })], ['Memuat efek ledakan', () => loadFxBook(RS.r).catch(() => {})], ['Memuat map 3D', () => loadMap3D(RS.r).catch((e) => { console.warn('map 3D tidak dimuat, pakai map kotak', e); MAP3D.ready = false; })], ['Memuat mode zombie', () => (SET.gmode === 'zombie' ? loadPve(RS.r).catch((e) => console.warn('mode zombie tidak dimuat', e)) : null)], ['Menggambar radar', () => buildRadarImage()],
     ['Pemanasan grafis', () => { const cam = computeCamera(0); renderFrame(cam); }]];
   const slow = setTimeout(() => { $('#ldSlow').textContent = 'Masih memuat — HP yang lebih lama butuh waktu sampai 30 detik. Jangan tutup halaman ini.'; }, 9000);
   const yieldUI = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -5212,7 +5848,7 @@ async function bootRun() {
   setTimeout(() => $('#load').classList.add('done'), 150); setTimeout(() => show('#load', false), 600);
   requestAnimationFrame(frame);
 }
-window.__OG = { G, SET, FX, WPN, VMA, HOST, mapDump, MAP3D, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
+window.__OG = { fireRay, ZM, PVE, zSpawn, zDamage, rayZombies, zStart, zTick, G, SET, FX, WPN, VMA, HOST, mapDump, MAP3D, Char, zPlay, CLIPS, CHR, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
 boot();
 
 // map & time of day: both are baked into the map build, so changing them reloads the page with the new setting
@@ -5220,10 +5856,14 @@ function setupMapSeg() {
   const upd = () => {
     $('#mapSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === SET.map));
     $('#nightSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === (SET.night ? '1' : '0')));
+    $('#modeSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === SET.gmode)); $('#menu').classList.toggle('zmode', SET.gmode === 'zombie');
     $('#menuTag').textContent = SET.map === 'pelabuhan' ? 'Tembak-tembakan taktis • selamatkan sandera • map Pelabuhan' + (SET.night ? ' (malam)' : '') : 'Tembak-tembakan taktis • pasang & jinakkan bom • map Kota Pasir' + (SET.night ? ' (malam)' : '');
   };
-  const go = (k, v) => { if (SET[k] === v) return; SET[k] = v; saveSettings(); AU.uiClick(); upd(); $('#playBtn').disabled = true; $('#playBtn').textContent = 'MEMUAT MAP…'; setTimeout(() => location.reload(), 120); };
+  const go = (k, v) => { if (SET[k] === v) return; SET[k] = v; if (k === 'gmode' && v === 'zombie') { SET.map = 'pasir'; SET.night = true; } if ((k === 'map' && v !== 'pasir') || (k === 'night' && !v)) SET.gmode = 'bomb'; saveSettings(); AU.uiClick(); upd(); $('#playBtn').disabled = true; $('#playBtn').textContent = 'MEMUAT MAP…'; setTimeout(() => location.reload(), 120); };
   $('#mapSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !NET.on) go('map', b.dataset.v); });
+  $('#modeSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !NET.on) go('gmode', b.dataset.v); });
+  $('#zshopL').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) zBuy(+b.dataset.i); });
+  $('#zshopX').addEventListener('click', () => zCloseShop());
   $('#nightSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !NET.on) go('night', b.dataset.v === '1'); });
   upd();
 }
