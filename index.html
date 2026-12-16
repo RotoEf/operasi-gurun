@@ -2661,7 +2661,8 @@ function maxSpeed(c) {
   if (c.ads) s *= 1 - c.ads * 0.3;
   if (c.input.walk) s *= 0.52;
   if (c.ducked && c.onGround) s *= 0.34;
-  if (c.tagT > G.time) s *= 0.55; // CS-style tagging: getting hit slows you down for a moment
+  if (c.tagT > G.time) s *= 0.55;
+  if (c.zCarry) s *= 0.88; // carrying the radio's crate // CS-style tagging: getting hit slows you down for a moment
   if (c.planting > 0 || c.defusing > 0 || G.round.phase === 'freeze') s = 0;
   return s;
 }
@@ -3552,7 +3553,9 @@ function pveLoop(n, vol) {
 // At the end of each wave a gas bomb clears the zombies. Wave 7: supply drop + radio names the pick-up point,
 // after wave 8 the helicopter arrives there; reach it before it lands.
 const ZM = { on: false }, Z_FLIP = [0, 1, 0, 0]; // props were authored for the unflipped rig
-const Z_WAVES = 8, Z_WAVE_T = 30, Z_BUY_T = 15, Z_EXTRACT_T = 20;
+const Z_WAVES = 8, Z_BUY_T = 15, Z_EXTRACT_T = 20, Z_GAS_COUNT = 5;
+// what the radio sends you for each wave
+const Z_ITEMS = ['kotak obat', 'kotak amunisi', 'baterai radio', 'kotak vaksin', 'dokumen intel', 'bahan peledak', 'suku cadang helikopter', 'kunci kontak helikopter'];
 const Z_TYPES = {
   Z01_Zombie: { hp: 100, r: 0.32, head: 0.14, elite: false }, Z02_Woman: { hp: 100, r: 0.3, head: 0.14, elite: false }, Z03_Worker: { hp: 100, r: 0.33, head: 0.14, elite: false },
   E01_Brute: { hp: 1500, r: 0.55, head: 0.2, elite: 'brute', walk: 'Brute Walk', idle: 'Brute Idle', speed: 0.8, hit: 'Brute Hit', death: 'Brute Death', money: 500 },
@@ -3570,17 +3573,41 @@ const Z_SHOP = [
 const Z_PACK_WPN = ['smg', 'smg', 'serbuK', 'serbuM', 'pompa', 'pompa', 'runduk', 'elang', 'p45'];
 function zEv(clip, name) { const c = PVE.events && PVE.events.clips[clip]; const e = c && c.events.find((x) => x.event === name); return e ? e.time_s : 0.5; }
 function zPortal() { const g = MAP3D.groups && MAP3D.groups.find((x) => x.portal); return [60, floorAt(60, 50), 50, 0, !!g]; }
+// five portals: the middle one plus one near each edge of the map (top, bottom, left, right)
+function zPortals() {
+  const L = [zPortal()];
+  const want = [[[60, 8], [45, 10], [75, 10]], [[60, MD - 8], [45, MD - 10], [75, MD - 10]], [[8, MD / 2], [10, 35], [10, 65], [18, 50], [14, 80]], [[MW - 8, MD / 2], [MW - 10, 35], [MW - 10, 65]]];
+  for (const cands of want) for (const [wx, wz] of cands) {
+    if (L.length > want.indexOf(cands) + 1) break;
+    let best = null;
+    for (let r = 0; r < 22 && !best; r++) for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      const x = Math.floor(wx) + dx, z = Math.floor(wz) + dz; if (x < 3 || z < 3 || x >= MW - 3 || z >= MD - 3) continue;
+      const i = x + z * MW; if (!cOpen[i] || cRoof[i] > 0) continue;
+      let ok = true; for (let ox = -1; ox <= 1 && ok; ox++) for (let oz = -1; oz <= 1; oz++) { const k = navIdx(x + 0.5 + ox * 1.2, z + 0.5 + oz * 1.2); if (k < 0 || !navOk[k]) { ok = false; break; } }
+      const p = [x + 0.5, cFloor[i], z + 0.5];
+      if (!ok || zInZone(p) || distRect(ZONE_A, p) < 8 || distRect(ZONE_B, p) < 8 || overlapsPre([p[0], p[1] + 0.8, p[2]])) continue;
+      best = [p[0], p[1], p[2], Math.atan2(-(60 - p[0]), -(50 - p[2])), false]; break;
+    }
+    if (best) L.push(best);
+  }
+  return L;
+}
+function distRect(R, p) { const dx = Math.max(R[0] - p[0], 0, p[0] - R[2]), dz = Math.max(R[1] - p[2], 0, p[2] - R[3]); return Math.hypot(dx, dz); }
+function zNearestPortal(p) { let b = ZM.portals[0], bd = 1e9; for (const q of ZM.portals) { const d = distXZ(p, q); if (d < bd) { bd = d; b = q; } } return b; }
+function zSay(text, dur) { AU.radio && AU.radio(); $('#zsub').textContent = '📻 ' + text; ZM.subT = dur || 5; }
 function zStart() {
   const keep = SET.size; SET.size = 0; newMatch([{ name: SET.name || 'Kamu', team: 'CT' }]); SET.size = keep;
   const P = G.player;
   P.inv[1] = null; P.inv[2] = { w: 'p18', mag: WPN.p18.mag, res: WPN.p18.res * 2 }; P.inv[4] = []; P.armor = 0; P.helmet = false; P.money = 800; switchTo(P, 2);
   const sp = [ (ZONE_B[0] + ZONE_B[2]) / 2, (ZONE_B[1] + ZONE_B[3]) / 2 ]; P.pos = [sp[0], floorAt(sp[0], sp[1]) + 0.02, sp[1]]; P.prev = P.pos.slice(); P.rpos = P.pos.slice(); P.yaw = PI;
-  Object.assign(ZM, { on: true, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], toSpawn: 0, spawnT: 0, elites: [], extract: null, supply: null, heli: null, gasT: 0, done: null, subT: 0, alive: 0 });
+  Object.assign(ZM, { on: true, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], toSpawn: 0, spawnT: 0, elites: [], extract: null, supply: null, heli: null, gasT: 0, done: null, subT: 0, alive: 0, obj: null, wt: 0, fastLeft: 0 });
+  P.zCarry = false;
   G.zombies = ZM.zs; G.zmode = true; G.round.phase = 'live'; G.buyUntil = -1;
-  ZM.portal = zPortal(); zSpawnPacks(2);
+  ZM.portal = zPortal(); ZM.portals = zPortals(); zSpawnPacks(2);
   show('#zhud', true); $('#top').style.display = 'none'; $('#alive').style.display = 'none';
   pveWarmAudio(); zLoops(true);
-  uiMsg('MODE ZOMBIE', 'Bertahan 8 gelombang. Belanja di safe zone A/B saat jeda (tekan B / ketuk BELI).', '', 5);
+  uiMsg('MODE ZOMBIE', 'Tiap gelombang: ambil kotak yang diminta radio, bawa ke safe zone A/B. Zombie keluar dari 5 portal.', '', 6);
   zRadio('radio_r1');
 }
 function zStop() { ZM.on = false; G.zmode = false; G.zombies = null; zLoops(false); show('#zhud', false); show('#zshop', false); $('#top').style.display = ''; $('#alive').style.display = ''; }
@@ -3595,7 +3622,8 @@ function zTick(dt) {
   G.round.t = Math.max(0, ZM.t);
   if (ZM.done) return;
   if (ZM.phase === 'buy' && ZM.t <= 0) zWaveStart();
-  else if (ZM.phase === 'wave') {
+  else if (ZM.phase === 'wave') { ZM.wt += dt; zObjTick(dt); }
+  else if (ZM.phase === 'count') {
     if (ZM.t <= 1.6 && !ZM.whistle && ZM.round < Z_WAVES) { ZM.whistle = true; pveSnd('gas_whistle', null, 0.9); zDropCans(); }
     if (ZM.t <= 0) { if (ZM.round >= Z_WAVES) zExtractStart(); else zGas(); }
   } else if (ZM.phase === 'gas') { for (const z of ZM.zs) if (z.alive && G.time >= (z.gasAt || 0)) zKill(z, null, false, true); if (ZM.t <= 0) zBuyStart(); }
@@ -3604,30 +3632,55 @@ function zTick(dt) {
     if (ZM.t <= 0) { const inZ = zInZone(P.pos) === ZM.extract; if (inZ) zEnd(true); else if (!ZM.heliWait) { ZM.heliWait = true; ZM.t = 6; uiMsg('HELIKOPTER MENUNGGU', 'Cepat ke titik ' + ZM.extract + '! 6 detik lagi', 'bad', 3); } else zEnd(false, 'Helikopter pergi tanpamu'); }
     else if (zInZone(P.pos) === ZM.extract && ZM.heliWait) zEnd(true);
   }
-  // spawning
-  if ((ZM.phase === 'wave' || ZM.phase === 'extract') && ZM.toSpawn > 0) {
-    ZM.spawnT -= dt; const cap = TOUCH ? 16 : 22, alive = ZM.zs.filter((z) => z.alive).length;
-    if (ZM.spawnT <= 0 && alive < cap) { ZM.spawnT = ZM.spawnGap; ZM.toSpawn--; zSpawn(zPickType(), null); if (Math.random() < 0.3) pveSnd('portal_spawn', ZM.portal, 0.7, 35); }
+  // spawning: steady stream from the portals for as long as the wave lasts, more and faster each wave
+  if (ZM.phase === 'wave' || ZM.phase === 'count' || ZM.phase === 'extract') {
+    const r = Math.max(1, ZM.round), cap = Math.min(TOUCH ? 16 : 22, 6 + r * 2), alive = ZM.zs.filter((z) => z.alive).length;
+    ZM.spawnT -= dt;
+    if (ZM.spawnT <= 0 && alive < cap) { ZM.spawnT = Math.max(0.55, 1.7 - r * 0.13) * rand(0.7, 1.3); zSpawn(zPickType(), null); }
   }
-  if (ZM.phase === 'wave' && ZM.elites.length && ZM.t <= ZM.eliteAt) { const n = ZM.elites.shift(); zSpawn(n, null); ZM.eliteAt -= 5; if (!ZM.eliteMsg) { ZM.eliteMsg = true; zRadio('radio_elite'); } }
+  if (ZM.phase === 'wave' && ZM.elites.length && ZM.wt >= ZM.eliteAt) { const n = ZM.elites.shift(); zSpawn(n, null); ZM.eliteAt += 6; if (!ZM.eliteMsg) { ZM.eliteMsg = true; zRadio('radio_elite'); } }
   for (const z of ZM.zs) zAI(z, dt);
   for (let i = ZM.zs.length - 1; i >= 0; i--) { const z = ZM.zs[i]; if (!z.alive && G.time - z.deadT > 5.5) { if (z.loop) z.loop.stop(); ZM.zs.splice(i, 1); } }
   zSeparate(); zSpitsTick(dt); zPacksTick(dt); zCansTick(dt); zSupplyTick(dt);
   // sounds that follow the player
-  zLoop('amb', 'amb_night_desert', 0.35); zLoop('portal', 'amb_portal', clamp(1 - dist3(P.pos, ZM.portal) / 22, 0, 1) * 0.6);
+  zLoop('amb', 'amb_night_desert', 0.35); zLoop('portal', 'amb_portal', clamp(1 - dist3(P.pos, zNearestPortal(P.pos)) / 22, 0, 1) * 0.6);
   zLoop('heart', 'heartbeat_low', P.alive && P.hp < 35 ? 0.55 : 0);
   if (ZM.phase === 'extract') zLoop('heli', 'heli_loop', clamp(1 - ZM.t / Z_EXTRACT_T, 0.2, 1) * 0.7);
   if (P.alive && P.hp <= 0) zEnd(false, 'Kamu tewas');
 }
 function zWaveStart() {
-  ZM.round++; ZM.phase = 'wave'; ZM.t = Z_WAVE_T; ZM.whistle = false; ZM.eliteMsg = false;
-  const r = ZM.round; ZM.toSpawn = 8 + r * 5; ZM.spawnGap = (Z_WAVE_T - 4) / ZM.toSpawn; ZM.spawnT = 0.5;
-  ZM.elites = (Z_ELITES[r] || []).slice(); ZM.eliteAt = Z_WAVE_T - 7;
+  ZM.round++; ZM.phase = 'wave'; ZM.t = 0; ZM.wt = 0; ZM.whistle = false; ZM.eliteMsg = false; ZM.spawnT = 0.5;
+  const r = ZM.round; ZM.fastLeft = randi(1, 2) + (r >= 5 ? 1 : 0);
+  ZM.elites = (Z_ELITES[r] || []).slice(); ZM.eliteAt = 8;
   show('#zshop', false); pveSnd('round_start', null, 0.8);
-  uiMsg('GELOMBANG ' + r + ' / ' + Z_WAVES, r === Z_WAVES ? 'Gelombang terakhir — bertahan!' : 'Bertahan 30 detik', 'bad', 2.5);
-  if (r === 7) { ZM.extract = Math.random() < 0.5 ? 'A' : 'B'; setTimeout(() => zRadio('radio_r7_' + ZM.extract), 1200); zSupplyStart(); }
-  if (r === 8) setTimeout(() => zRadio('radio_r8'), 1500);
+  const P = G.player; let p = null;
+  for (const md of [38, 30, 22, 14]) { p = zRandOpen(md); if (p && distRect(ZONE_A, p) > 18 && distRect(ZONE_B, p) > 18) break; }
+  ZM.obj = { p, rot: rand(0, TAU), state: 'ground', name: Z_ITEMS[(r - 1) % Z_ITEMS.length] };
+  uiMsg('GELOMBANG ' + r + ' / ' + Z_WAVES, 'Ambil ' + ZM.obj.name + ' (tanda biru di radar) lalu bawa ke safe zone', 'bad', 3.5);
+  setTimeout(() => { if (ZM.obj && ZM.obj.state === 'ground') zSay('Markas: Ambil ' + ZM.obj.name + ' — lokasinya sudah ditandai biru di radar. Bawa ke safe zone A atau B!', 6); }, 900);
+  if (r === 7) { ZM.extract = Math.random() < 0.5 ? 'A' : 'B'; setTimeout(() => zRadio('radio_r7_' + ZM.extract), 7000); zSupplyStart(); }
   if (r > 1) zSpawnPacks(r < 4 ? 2 : 3);
+  P.zCarry = false;
+}
+// pick up the item with E, carry it (a little slower) into safe zone A or B, then 5 s until the gas drops
+function zObjTick(dt) {
+  const O = ZM.obj, P = G.player; if (!O || !O.p || !P.alive) return;
+  if (O.state === 'ground') {
+    O.beep = (O.beep || 0) - dt; if (O.beep <= 0) { O.beep = 1.2; pveSnd('pack_beacon', O.p, 0.5, 22); }
+    if (P.input.use && distXZ(P.pos, O.p) < 1.9 && Math.abs(P.pos[1] - O.p[1]) < 1.6) {
+      O.state = 'carried'; P.zCarry = true; pveSnd('pickup_weapon', null, 0.8);
+      zSay('Markas: ' + O.name[0].toUpperCase() + O.name.slice(1) + ' sudah di tanganmu. Kembali ke safe zone A atau B!', 5);
+      for (let i = 0; i < 3; i++) setTimeout(() => { if (ZM.phase === 'wave') zSpawn(zPickType(), null); }, 400 + i * 500); // the noise draws more of them
+    }
+  } else if (O.state === 'carried') {
+    const z = zInZone(P.pos);
+    if (z) {
+      O.state = 'done'; P.zCarry = false; ZM.phase = 'count'; ZM.t = Z_GAS_COUNT; ZM.whistle = false; pveSnd('shop_buy', null, 0.9);
+      const last = ZM.round >= Z_WAVES;
+      zSay(last ? 'Markas: Diterima! Helikopter segera berangkat ke titik ' + ZM.extract + ' — bertahan 5 detik!' : 'Markas: Diterima di safe zone ' + z + '. Bom gas dilepas dalam 5 detik — bertahan!', 5);
+      uiMsg('', last ? 'Helikopter berangkat dalam 5 detik' : 'Gas dalam 5 detik', 'good', 2);
+    }
+  }
 }
 function zGas() {
   ZM.phase = 'gas'; ZM.t = 3.2; pveSnd('gas_burst', null, 1);
@@ -3638,11 +3691,11 @@ function zGas() {
 function zBuyStart() {
   ZM.phase = 'buy'; ZM.t = Z_BUY_T; ZM.cans = []; const P = G.player;
   P.money = Math.min(16000, P.money + 250); pveSnd('round_clear', null, 0.8); setTimeout(() => pveSnd('buy_phase', null, 0.7), 1200);
-  uiMsg('GELOMBANG ' + ZM.round + ' SELESAI', '+$250 • Ke safe zone A/B untuk belanja (15 detik)', 'good', 3);
+  uiMsg('GELOMBANG ' + ZM.round + ' SELESAI', '+$250 • Belanja di safe zone (tekan B / BELI) — 15 detik', 'good', 3); ZM.obj = null;
   if (ZM.round === 1 || Math.random() < 0.35) setTimeout(() => zRadio('radio_safe'), 1800);
 }
 function zExtractStart() {
-  ZM.phase = 'extract'; ZM.t = Z_EXTRACT_T; ZM.toSpawn = 12; ZM.spawnGap = 1.3; ZM.heliWait = false;
+  ZM.phase = 'extract'; ZM.t = Z_EXTRACT_T; ZM.heliWait = false; ZM.obj = null; if (!ZM.extract) ZM.extract = zInZone(G.player.pos) || 'A';
   pveSnd('heli_arrive', null, 0.8);
   uiMsg('HELIKOPTER DATANG', 'Lari ke titik ' + ZM.extract + ' sebelum mendarat!', 'good', 3.5); zRadio('radio_r8');
 }
@@ -3668,14 +3721,22 @@ function zSpawn(type, at, emerge) {
   z.zModel = type; z.zType = T; z.alive = true; z.hp = z.maxHp = Math.round(T.hp * (T.elite ? 1 + (ZM.round - 1) * 0.08 : 1)); z.vel = [0, 0, 0];
   z._tint = T.elite ? [1, 1, 1] : [rand(0.85, 1.05), rand(0.85, 1.0), rand(0.85, 1.0)]; z.zFlashTint = [1.8, 0.6, 0.55];
   if (!T.elite && M.stained && Math.random() < 0.5) z.zTex = M.stained;
-  const pt = ZM.portal; let p;
-  if (at) p = at; else { const a = rand(-0.6, 0.6); p = [pt[0] + Math.sin(a) * 1.2, pt[1], pt[2] + 1.4 + Math.cos(a) * 0.5]; }
-  z.pos = [p[0], floorAt(p[0], p[2]) + 0.02, p[2]]; z.prev = z.pos.slice(); z.rpos = z.pos.slice(); z.yaw = at ? rand(0, TAU) : PI;
+  let p, pt = null;
+  if (at) p = at;
+  else {
+    const P = G.player, far = ZM.portals.filter((q) => distXZ(q, P.pos) > 12); pt = pick(far.length ? far : ZM.portals);
+    for (let k = 0; k < 8; k++) { const a = rand(0, TAU), rr = rand(0.8, 1.8); p = [pt[0] + Math.cos(a) * rr, pt[1], pt[2] + Math.sin(a) * rr]; const ni = navIdx(p[0], p[2]); if (ni >= 0 && navOk[ni]) break; p = [pt[0], pt[1], pt[2]]; }
+    if (Math.random() < 0.35) pveSnd('portal_spawn', pt, 0.7, 35);
+    for (let i = 0; i < 5; i++) part({ p: [p[0] + rand(-0.4, 0.4), p[1] + rand(0.2, 1.6), p[2] + rand(-0.4, 0.4)], v: [rand(-0.6, 0.6), rand(0.3, 1.2), rand(-0.6, 0.6)], grav: -0.3, drag: 1.5, t: 0, max: rand(0.6, 1.1), s0: 0.3, s1: 0.9, col: [0.55, 0.25, 0.9, 0.55], rot: rand(0, 6), vr: 0, tile: ATL.SMOKE, add: true });
+  }
+  z.pos = [p[0], floorAt(p[0], p[2]) + 0.02, p[2]]; z.prev = z.pos.slice(); z.rpos = z.pos.slice(); z.yaw = at || !pt ? rand(0, TAU) : Math.atan2(-(G.player.pos[0] - p[0]), -(G.player.pos[2] - p[2]));
   z.repath = rand(0, 0.8); z.path = null; z.atkCd = rand(0.3, 1); z.state = 'spawn'; z.stateT = 0; z.ev = false;
   if (T.elite) { z.speed = T.speed; zPlay(z, emerge ? 'Zombie Emerge Ground' : T.idle, !emerge); z.stateEnd = at ? 0.3 : 1.2; if (T.elite === 'brute') { zPlay(z, 'Brute Roar', false); z.stateEnd = 2.4; pveSnd('brute_roar', z.pos, 1, 60); } if (T.elite === 'chainsaw') { z.loop = pveLoop('chainsaw_idle', 0); zPlay(z, 'Chainsaw Rev', false); z.stateEnd = 1.8; pveSnd('chainsaw_rev', z.pos, 1, 45); } }
   else {
-    const r = ZM.round, run = r >= 4 && Math.random() < 0.12 + (r - 4) * 0.06, limp = !run && Math.random() < 0.3;
-    z.walk = run ? 'Zombie Run' : limp ? 'Zombie Walk Limp' : 'Zombie Walk'; z.speed = run ? 3.0 : limp ? 0.66 : 0.9; z.zRate = run ? 1 : rand(1.0, 1.25);
+    // every wave has 1-2 (later 3) sprinters mixed in at random, plus a spread of walking speeds
+    const r = ZM.round, fast = !emerge && ZM.fastLeft > 0 && Math.random() < 0.3, run = fast || (r >= 4 && Math.random() < 0.06 + (r - 4) * 0.04), limp = !run && Math.random() < 0.25;
+    if (fast) ZM.fastLeft--;
+    z.walk = run ? 'Zombie Run' : limp ? 'Zombie Walk Limp' : 'Zombie Walk'; z.speed = run ? rand(2.8, 3.4) : limp ? 0.7 : rand(0.85, 1.15); z.zRate = run ? 1 : rand(1.0, 1.45);
     if (emerge) { zPlay(z, 'Zombie Emerge Ground', false); z.stateEnd = 3.0; pveSnd('z_emerge', z.pos, 0.8, 25); }
     else { zPlay(z, 'Zombie Portal Spawn', false); z.stateEnd = 1.5; }
   }
@@ -3686,7 +3747,7 @@ function zRandOpen(minFromPlayer) {
   for (let k = 0; k < 400; k++) {
     const x = randi(4, MW - 4), zz = randi(4, MD - 4), i = x + zz * MW; if (!cOpen[i] || cRoof[i] > 0) continue;
     const ni = navIdx(x + 0.5, zz + 0.5); if (ni < 0 || !navOk[ni]) continue;
-    const p = [x + 0.5, cFloor[i], zz + 0.5]; if (zInZone(p) || distXZ(p, P.pos) < minFromPlayer || distXZ(p, ZM.portal) < 8) continue;
+    const p = [x + 0.5, cFloor[i], zz + 0.5]; if (zInZone(p) || distXZ(p, P.pos) < minFromPlayer || distXZ(p, zNearestPortal(p)) < 8) continue;
     if (overlapsPre([p[0], p[1] + 0.5, p[2]])) continue;
     return p;
   }
@@ -3769,7 +3830,12 @@ function zScene() {
   for (const c of ZM.cans) pveObj('Gas_Canister', c.p, c.rot);
   const S = ZM.supply;
   if (S) { pveObjHinged('Supply_Drop', 'Supply_Drop_Door', S.p, S.rot, S.opened ? clamp(S.openT / 0.7, 0, 1) : 0); if (!S.landed) pveObj('Supply_Parachute', [S.p[0], S.p[1] + 1.2, S.p[2]], S.rot + t * 0.3); }
-  const pt = ZM.portal; if (pt && !pt[4]) pveObj('Zombie_Portal', pt, 0);
+  for (const q of ZM.portals) { if (q[4]) continue; pveObj('Zombie_Portal', q, q[3]); pveObj('Zombie_Portal_Core', q, q[3]); }
+  const O = ZM.obj;
+  if (O && O.p && O.state === 'ground') {
+    pveObj('Supply_Drop', O.p, O.rot, null, 0.55); if ((t * 2) % 1 < 0.6) pveObj('Pack_Beacon_Light', [O.p[0], O.p[1] + 0.78, O.p[2]], O.rot);
+    if (Math.random() < 0.6) part({ p: [O.p[0] + rand(-0.3, 0.3), O.p[1] + 0.9, O.p[2] + rand(-0.3, 0.3)], v: [0, rand(1.5, 2.5), 0], grav: -0.5, drag: 0.4, t: 0, max: 1.2, s0: 0.18, s1: 0.05, col: [0.3, 0.75, 1, 0.7], rot: 0, vr: 0, tile: ATL.SMOKE, add: true });
+  }
   for (const z of ZM.zs) if (z.zType.elite === 'chainsaw' && z._root && z._sockL && (z.alive || G.time - z.deadT < 0.6)) pveObj('Chainsaw', m4pt(z._root, z._sockL.p), 0, qMul(qMul(qAx(0, 1, 0, z.yaw), z._sockL.q), Z_FLIP));
   // acid puddles / gas fog as particles (cheap)
   if (Math.random() < 0.5) for (const q of ZM.puddles) part({ p: [q.p[0] + rand(-0.5, 0.5), q.p[1] + 0.05, q.p[2] + rand(-0.5, 0.5)], v: [0, rand(0.2, 0.5), 0], t: 0, max: 0.8, s0: 0.25, s1: 0.5, col: [0.45, 0.85, 0.2, 0.45], tile: ATL.SMOKE, add: true, grav: -0.3, drag: 1, rot: rand(0, TAU), vr: 0 });
@@ -3777,9 +3843,12 @@ function zScene() {
 // ---------- HUD / radar ----------
 function zHud() {
   if (!ZM.on) return; const t = Math.max(0, Math.ceil(ZM.t)), tt = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-  const ph = ZM.phase === 'buy' ? (ZM.round === 0 ? 'BERSIAP' : 'JEDA — BELANJA') : ZM.phase === 'wave' ? 'GELOMBANG ' + ZM.round + '/' + Z_WAVES : ZM.phase === 'gas' ? 'BOM GAS!' : 'EVAKUASI ' + ZM.extract;
-  setTxt('zph', ph); setTxt('zt', tt); setTxt('zk', ZM.kills + ' 💀');
-  const zone = ZM.phase === 'buy' ? zInZone(G.player.pos) : null; setTxt('zhint', zNearUse() ? (TOUCH ? 'Ketuk BUKA' : 'Tekan E untuk membuka') : zone ? 'Safe zone ' + zone + ' — ' + (TOUCH ? 'ketuk BELI' : 'tekan B') + ' untuk belanja' : '');
+  const P = G.player, O = ZM.obj;
+  const ph = ZM.phase === 'buy' ? (ZM.round === 0 ? 'BERSIAP' : 'JEDA — BELANJA') : ZM.phase === 'wave' ? 'GELOMBANG ' + ZM.round + '/' + Z_WAVES + (O && O.state === 'carried' ? ' — BAWA KE SAFE ZONE' : ' — AMBIL ' + (O ? O.name.toUpperCase() : 'KOTAK')) : ZM.phase === 'count' ? (ZM.round >= Z_WAVES ? 'HELIKOPTER BERANGKAT' : 'GAS DILEPAS!') : ZM.phase === 'gas' ? 'BOM GAS!' : 'EVAKUASI ' + ZM.extract;
+  let big = tt;
+  if (ZM.phase === 'wave' && O && O.p) { const tgt = O.state === 'carried' ? (distRect(ZONE_A, P.pos) < distRect(ZONE_B, P.pos) ? ZONE_A : ZONE_B) : null; big = Math.round(tgt ? distRect(tgt, P.pos) : distXZ(P.pos, O.p)) + ' m'; }
+  setTxt('zph', ph); setTxt('zt', big); setTxt('zk', ZM.kills + ' 💀');
+  const zone = ZM.phase === 'buy' ? zInZone(G.player.pos) : null; const nearObj = O && O.state === 'ground' && distXZ(P.pos, O.p) < 1.9; setTxt('zhint', nearObj ? (TOUCH ? 'Ketuk BUKA untuk mengambil ' : 'Tekan E untuk mengambil ') + O.name : zNearUse() ? (TOUCH ? 'Ketuk BUKA' : 'Tekan E untuk membuka') : zone ? 'Safe zone ' + zone + ' — ' + (TOUCH ? 'ketuk BELI' : 'tekan B') + ' untuk belanja' : '');
 }
 function zRadar(ctx, P) {
   if (!ZM.on) return; const t = G.time;
@@ -3787,12 +3856,16 @@ function zRadar(ctx, P) {
   ctx.fillStyle = '#ffd23a'; for (const k of ZM.packs) if (!k.opened && (t * 2) % 1 < 0.7) { ctx.fillRect(k.p[0] - 1.2, k.p[2] - 1.2, 2.4, 2.4); }
   if (ZM.supply && !ZM.supply.opened) { ctx.fillStyle = '#7dff7a'; ctx.fillRect(ZM.supply.p[0] - 1.5, ZM.supply.p[2] - 1.5, 3, 3); }
   if (ZM.extract && (t * 1.5) % 1 < 0.6) { const Z = ZM.extract === 'A' ? ZONE_A : ZONE_B; ctx.strokeStyle = '#7dff7a'; ctx.lineWidth = 1.2; ctx.strokeRect(Z[0], Z[1], Z[2] - Z[0], Z[3] - Z[1]); }
-  ctx.strokeStyle = '#b06cff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(ZM.portal[0], ZM.portal[2], 2.2, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = '#b06cff'; ctx.lineWidth = 1; for (const q of ZM.portals) { ctx.beginPath(); ctx.arc(q[0], q[2], 2.2, 0, TAU); ctx.stroke(); }
+  const O = ZM.obj;
+  if (O && O.p && O.state === 'ground' && (t * 2) % 1 < 0.75) { ctx.fillStyle = '#39b8ff'; ctx.beginPath(); ctx.moveTo(O.p[0], O.p[2] - 2.6); ctx.lineTo(O.p[0] + 2.6, O.p[2]); ctx.lineTo(O.p[0], O.p[2] + 2.6); ctx.lineTo(O.p[0] - 2.6, O.p[2]); ctx.fill(); }
+  if (O && O.state === 'carried' && (t * 1.5) % 1 < 0.65) { ctx.strokeStyle = '#39b8ff'; ctx.lineWidth = 1.4; for (const Z of [ZONE_A, ZONE_B]) ctx.strokeRect(Z[0], Z[1], Z[2] - Z[0], Z[3] - Z[1]); }
 }
 // something to open with E nearby (treasure pack / supply drop) — shows the touch button and a hint
 function zNearUse() {
   if (!ZM.on) return false; const P = G.player; if (!P.alive) return false;
   if (ZM.packs.some((k) => !k.opened && distXZ(P.pos, k.p) < 1.7)) return true;
+  if (ZM.obj && ZM.obj.state === 'ground' && distXZ(P.pos, ZM.obj.p) < 1.9) return true;
   return !!(ZM.supply && ZM.supply.landed && !ZM.supply.opened && distXZ(P.pos, ZM.supply.p) < 2);
 }
 
@@ -4143,6 +4216,24 @@ function botThink(c, D) {
     else b.stuckT = Math.max(0, b.stuckT - 0.05);
   }
   b.lastP[0] = c.pos[0]; b.lastP[2] = c.pos[2];
+  // idle watchdog: a bot that has stood in one spot with nothing to shoot at for too long goes looking for the enemy
+  if (G.round.phase === 'live' || G.round.phase === 'planted') {
+    if (!b.anchor || Math.hypot(c.pos[0] - b.anchor[0], c.pos[2] - b.anchor[1]) > 1.5) { b.anchor = [c.pos[0], c.pos[2]]; b.anchorT = now; }
+    const ty = task ? task.type : null, busy = ['plant', 'defuse', 'rescue', 'escort', 'follow'].includes(ty) || (ty === 'retake' && !task.go);
+    const lim = ty === 'hold' ? (c.team === DEF() ? 20 : 12) : ty === 'stage' ? 16 : ty === 'save' ? 40 : 9;
+    if (!busy && !b.vis && now - b.seenAt > 5 && now - b.anchorT > lim) { b.anchorT = now; botUnstick(c); }
+  }
+}
+function botUnstick(c) {
+  const b = c.bot;
+  if (G.bomb.state === 'planted') { if (c.team === 'T') postPlant(c); else setTask(c, { type: 'retake' }); return; }
+  if (c.inv[5] && G.plan) { G.plan.T.exec = true; toSite(c, G.plan.T.site); return; }
+  if (HOSTAGE && c.team === 'CT' && hostWaiting().length && Math.random() < 0.6) { botHostage(c, hostWaiting()[0].site || 'A'); return; }
+  // hunt: walk toward where an enemy roughly is (radio chatter / footsteps), with some slop
+  const foes = G.chars.filter((o) => o.alive && o.team !== c.team);
+  if (!foes.length) return;
+  const f = b.lastKnown && Math.random() < 0.5 ? { pos: b.lastKnown } : pick(foes);
+  setTask(c, { type: 'goto', pos: jit([f.pos[0], f.pos[2]], 6), hunt: true });
 }
 // ----- tasks -----
 function setTask(c, t) { const b = c.bot; b.task = t; b.path = null; b.arrived = false; b.holdLook = t.look || null; b.goal = t.pos ? [t.pos[0], t.pos[1]] : null; b.repathT = 0; }
@@ -4245,7 +4336,12 @@ function botTask(c, D, now) {
       let gx = b.goal[0], gz = b.goal[1]; if (b.goalJitter) { gx += rand(-1.5, 1.5); gz += rand(-1.5, 1.5); b.goalJitter = 0; }
       const p = findPath(c.pos[0], c.pos[2], gx, gz);
       b.path = p; b.pi = p && p.length > 1 ? 1 : 0; b.repathT = rand(4, 6);
-      if (!p || p.length < 2) { b.path = null; b.arrived = true; }
+      if (!p || p.length < 2) {
+        // unreachable goal: retry a few times around it before giving up, then let the idle watchdog pick a new job
+        const far = Math.hypot(c.pos[0] - gx, c.pos[2] - gz) > 2.5;
+        b.path = null; b.pfail = (b.pfail || 0) + 1;
+        if (far && b.pfail < 4) { b.goalJitter = 1; b.repathT = 0.3; } else { b.pfail = 0; b.arrived = true; if (far) b.anchorT = -1e9; }
+      } else b.pfail = 0;
     }
   }
 }
