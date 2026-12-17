@@ -5456,7 +5456,7 @@ function vmBase(M, kind, wid) {
     const gh = vmGripHand(M, wid); res.hq = gh.hq; res.hp = gh.hp; res.rf = gh.rf;
     // support hand: fingers on the handguard (rifles) and the thumb along the gun's left side; needs the weapon model's Support point
     const wm = wpnModel(wid);
-    if (wm && kind === 'pistol') { const sh = vmSupportHand(M, wid, kind, res.lq, v3add(wpnPt(wm, 'Support', [0, 0.03, -0.24]), w.cls === 'pistol' ? [-0.014, -0.022, 0.0] : [-0.004, -0.034, 0.0]), gh.thumb, res.L); res.lthumb = sh.rot; }
+    if (wm) { const sh = vmSupportHand(M, wid, kind, res.lq, v3add(wpnPt(wm, 'Support', [0, 0.03, -0.24]), w.cls === 'pistol' ? [-0.014, -0.022, 0.0] : [-0.004, -0.034, 0.0]), gh.thumb, res.L); res.lthumb = Object.assign({}, res.lthumb, sh.rot); }
     else if (!wm) res.later = true;
   }
   if (w && (w.type === 'knife' || w.type === 'nade')) {
@@ -5618,6 +5618,19 @@ function vmSupportHand(M, wid, kind, lq, S, rthumb, L) {
   const sd = rifle ? (p) => box(p, [0, (hgb[1] + hgb[2]) / 2, S[2]], [hgb[0], (hgb[2] - hgb[1]) / 2, 0.15]) - 0.004
     : (p) => Math.min(vmGripSd(g, F, p), box(p, [0, (tb[1] + tb[2]) / 2 - 0.02, (tb[3] + tb[4]) / 2], [tb[0], (tb[2] - tb[1]) / 2 + 0.02, (tb[4] - tb[3]) / 2]));
   const pen = (pts) => { let s = 0; for (const x of pts) { const d = sd(x.p) - K.r; if (d < 0) s += d * d; } return s; };
+  // rifles: keep the idle clip's hand, but curl any finger whose tip stands above the middle finger's tip down onto the handguard
+  if (rifle) {
+    const clip = (f) => [1, 2, 3].map((k) => (L && L[I['Left' + f + k]]) || qI());
+    const top = chain('Middle', clip('Middle')).tip[1];
+    for (const f of ['Index', 'Ring', 'Little']) {
+      const ax = axes(f, [0, -1, 0]), base0 = clip(f), rat = [1, 1.15, 0.85];
+      const loc = (a) => base0.map((q, k) => qMul(q, qAx(ax[k][0], ax[k][1], ax[k][2], a * rat[k])));
+      let a = 0;
+      while (a < 1.3 && chain(f, loc(a)).tip[1] > top) a += 0.02;
+      if (a > 0) set(f, loc(a));
+    }
+    return out;
+  }
   // thumb along the left side, pointing forward
   const hw = rifle ? hgb[0] : g.hw, xl = -(hw + K.r), ty = rifle ? hgb[1] + 0.012 : 0.004, tg = [xl, ty, rifle ? S[2] - 0.05 : g.a[2] - 0.045], fwd = [0, 0, -1];
   const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.LeftMiddle1], P0[hb]));
