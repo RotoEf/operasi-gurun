@@ -5454,6 +5454,10 @@ function vmBase(M, kind, wid) {
     for (const k of [1, 2, 3]) { const b = I['LeftThumb' + k]; if (th[b]) res.lthumb[b] = th[b]; }
     // shooting hand: palm on this gun's grip, fingers closed on it, index on the trigger
     const gh = vmGripHand(M, wid); res.hq = gh.hq; res.hp = gh.hp; res.rf = gh.rf;
+    // support hand: fingers on the handguard (rifles) and the thumb along the gun's left side; needs the weapon model's Support point
+    const wm = wpnModel(wid);
+    if (wm && kind === 'pistol') { const sh = vmSupportHand(M, wid, kind, res.lq, v3add(wpnPt(wm, 'Support', [0, 0.03, -0.24]), w.cls === 'pistol' ? [-0.014, -0.022, 0.0] : [-0.004, -0.034, 0.0]), gh.thumb, res.L); res.lthumb = sh.rot; }
+    else if (!wm) res.later = true;
   }
   if (w && (w.type === 'knife' || w.type === 'nade')) {
     res.rq = vmHandFrame(M, 'Right', VMA_RF[w.type]); res.fist = vmFist(M, w.type === 'knife' ? 1 : 0.7);
@@ -5461,7 +5465,8 @@ function vmBase(M, kind, wid) {
     if (w.type === 'knife') { res.lqKnife = vmHandFrame(M, 'Left', [[0.2, 0.5, -0.85], [0.1, 0.9, 0.35]]); res.fistL = vmFist(M, 0.38, 'Left'); }
     res.fistOff = v3add(v3s(v3sub(P0[I.RightMiddle1], P0[I.RightHand]), 0.8), [0, -0.032, 0]);
   }
-  return (M._vmb[key] = res);
+  if (!res.later) M._vmb[key] = res; // solved again once the weapon model has loaded
+  return res;
 }
 // rotation for a bone whose rest vector `rest` must point along `dir`, keeping the twist of `ideal`
 // rotation that takes the rest hand (fingers f0, index-side s0) to fingers f1 / index-side s1
@@ -5491,16 +5496,19 @@ function vmHandFrame(M, side, fs) {
 function vmAlign(ideal, rest, dir) { return qMul(qFromTo(qRot(ideal, rest), dir), ideal); }
 // Right hand on a gun grip (first person). Each gun's grip is a rounded box in weapon space (origin = Grip):
 // axis from the top centre a to the bottom centre b, half width hw, half depth hd, and the trigger face.
-// The palm is laid on the grip's right side, the thumb wraps the left side, the index finger rests on the trigger and
+// The palm is laid on the grip's right side, the thumb wraps round to the left side and lies along it, pointing forward, the index finger rests on the trigger and
 // the other fingers curl until they touch the grip. Solved once per model and gun, then cached by vmBase.
+// hg: the handguard / pump under the support hand [x half width, y low, y high]
+// top: the frame / receiver above the grip as a box [x half width, y low, y high, z front, z back]; the thumb must stay outside it
 const VM_HOLD = {
-  def: { a: [0, 0.03, -0.006], b: [0, -0.05, 0.014], hw: 0.016, hd: 0.019, trig: [0, 0.022, -0.046] },
-  serbuK: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046] },
-  serbuM: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046] },
-  pompa: { a: [0, 0.03, 0.0], b: [0, -0.03, 0.03], hw: 0.02, hd: 0.018, trig: [0, 0.01, -0.082] },
-  runduk: { a: [0, 0.03, -0.035], b: [0, -0.045, -0.018], hw: 0.02, hd: 0.018, trig: [0, 0.012, -0.085] },
+  def: { a: [0, 0.03, -0.006], b: [0, -0.05, 0.014], hw: 0.016, hd: 0.019, trig: [0, 0.022, -0.046], top: [0.0165, 0.03, 0.07, -0.2, 0.04] },
+  smg: { a: [0, 0.03, -0.006], b: [0, -0.05, 0.014], hw: 0.016, hd: 0.019, trig: [0, 0.022, -0.046], top: [0.019, 0.03, 0.07, -0.2, 0.045], hg: [0.022, 0.029, 0.08] },
+  serbuK: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046], top: [0.021, 0.028, 0.075, -0.3, 0.05], hg: [0.023, 0.034, 0.072] },
+  serbuM: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046], top: [0.021, 0.028, 0.075, -0.3, 0.05], hg: [0.022, 0.036, 0.08] },
+  pompa: { a: [0, 0.03, 0.0], b: [0, -0.03, 0.03], hw: 0.02, hd: 0.018, trig: [0, 0.01, -0.082], top: [0.022, 0.03, 0.075, -0.3, 0.0], hg: [0.022, 0.015, 0.05] },
+  runduk: { a: [0, 0.03, -0.035], b: [0, -0.045, -0.018], hw: 0.02, hd: 0.018, trig: [0, 0.012, -0.085], top: [0.023, 0.03, 0.06, -0.3, -0.03], hg: [0.024, 0.02, 0.072] },
 };
-const VM_HOLD_K = { tp: 0.38, back: 0.004, palm: 0.022, inward: 0.3, r: 0.0095 };
+const VM_HOLD_K = { tp: 0.38, back: 0.004, palm: 0.022, inward: -0.3, r: 0.0095, thHug: 30, thTg: 1 };
 function vmGripFrame(g) {
   const u = v3n(v3sub(g.a, g.b)), wd = v3n(v3cross([1, 0, 0], u)), c = v3s(v3add(g.a, g.b), 0.5);
   return { u, wd, c, hl: Math.hypot(g.a[0] - g.b[0], g.a[1] - g.b[1], g.a[2] - g.b[2]) / 2 };
@@ -5569,15 +5577,59 @@ function vmGripHand(M, wid) {
     });
     set('Index', mk(best));
   }
-  // thumb: round the back of the grip and along its left side, pointing forward
+  // thumb: round the back of the grip, then lie flat along the frame's left side pointing forward (not out to the side)
   {
-    const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.RightMiddle1], P0[hb]));
-    const tg = v3add(v3add(g.a, v3s(v3sub(g.b, g.a), 0.12)), v3add([-(g.hw + 0.012), 0, 0], v3s(F.wd, -0.012)));
+    const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.RightMiddle1], P0[hb])), xs = -(g.hw + K.r);
+    const tb = g.top || VM_HOLD.def.top, xt = -(tb[0] + K.r);
+    const tsd = (p) => { const q = [Math.abs(p[0]) - tb[0], Math.max(tb[1] - p[1], p[1] - tb[2]), Math.max(tb[3] - p[2], p[2] - tb[4])]; return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0); };
+    const tpen = (pts) => { let s = 0; for (const x of pts) { const d = tsd(x.p) - K.r; if (d < 0) s += d * d; } return s; };
+    const tg = v3add([Math.min(xs, xt), g.a[1] - 0.004, g.a[2]], v3s(fwd, 0.03));
     const mk = ([o, a1, a2]) => [qMul(qAx(op[0], op[1], op[2], o), qAx(ax[0][0], ax[0][1], ax[0][2], a1)), qAx(ax[1][0], ax[1][1], ax[1][2], a2), qAx(ax[2][0], ax[2][1], ax[2][2], a2 * 0.8)];
-    const best = vmSearch([[-1.2, 1.2], [-0.4, 1.2], [0, 1.2]], (x) => { const C = chain('Thumb', mk(x)), d = v3sub(C.tip, tg); return v3dot(d, d) + 4 * pen(C.pts); });
+    const best = vmSearch([[-1.4, 1.4], [-0.6, 1.4], [-0.3, 1.4]], (x) => {
+      const C = chain('Thumb', mk(x)), dir = v3n(v3sub(C.tip, C.J[2].p)), xl = Math.min(xs, xt);
+      let hug = 0, up = 0, left = 0; for (const q of C.pts) if (q.s > 0) { const e = Math.min(vmGripSd(g, F, q.p), tsd(q.p)) - K.r - 0.002, h = q.p[1] - (tb[2] - 0.015); if (e > 0) hug += e * e; if (h > 0) up += h * h; if (q.s === 2) { const l = q.p[0] - xl - 0.004; if (l > 0) left += l * l; } }
+      const ex = Math.max(0, C.tip[0] - xl - 0.004), d = v3sub(C.tip, tg);
+      return K.thHug * hug + 4 * ex * ex + K.thTg * v3dot(d, d) + 4 * pen(C.pts) + 4 * tpen(C.pts) + 20 * up + 20 * left + 0.001 * dir[0] * dir[0] + 0.0005 * (1 - v3dot(dir, fwd));
+    });
     set('Thumb', mk(best));
   }
-  return { hq, hp, rf };
+  const C = chain('Thumb', rf[I.RightThumb1] ? [1, 2, 3].map((k) => rf[I['RightThumb' + k]]) : [qI(), qI(), qI()]);
+  return { hq, hp, rf, thumb: C.pts.map((x) => x.p) };
+}
+// Left support hand, posed once its rotation lq and palm point S (weapon space) are known. Rifles: the fingers curl up the
+// handguard's right side until they touch it and the thumb lies along its left side. Pistols: the fingers keep the clip's grip
+// over the shooting hand and the thumb lies forward along the frame's left side, clear of the right thumb.
+function vmSupportHand(M, wid, kind, lq, S, rthumb, L) {
+  const g = VM_HOLD[wid] || VM_HOLD.def, F = vmGripFrame(g), K = VM_HOLD_K, P0 = M.P0, I = M.idx, hb = I.LeftHand;
+  const tb = g.top || VM_HOLD.def.top, hgb = g.hg, rifle = kind === 'rifle' && hgb, out = {};
+  const hp = v3sub(S, qRot(lq, v3s(v3sub(P0[I.LeftMiddle1], P0[hb]), 0.5)));
+  const chain = (f, loc) => {
+    let pp = hp, pq = lq, pb = hb; const J = [], pts = [];
+    for (let k = 1; k <= 3; k++) { const b = I['Left' + f + k], p = v3add(pp, qRot(pq, v3sub(P0[b], P0[pb]))), q = qMul(pq, loc[k - 1]); J.push({ p, q }); pp = p; pq = q; pb = b; }
+    const tipL = f === 'Little' ? 0.017 : f === 'Thumb' ? 0.026 : 0.023, d3 = v3n(v3sub(P0[I['Left' + f + 3]], P0[I['Left' + f + 2]])), tip = v3add(J[2].p, qRot(J[2].q, v3s(d3, tipL))), ends = [J[0].p, J[1].p, J[2].p, tip];
+    for (let s = 0; s < 3; s++) for (const t of [0.5, 1]) pts.push({ s, p: v3add(v3lerp(ends[s], ends[s + 1], t), qRot(J[s].q, [0, -0.004, 0])) });
+    return { J, tip, pts };
+  };
+  const axes = (f, n) => [1, 2, 3].map((k) => { const b = I['Left' + f + k], nx = I['Left' + f + Math.min(k + 1, 3)]; return v3n(v3cross(k < 3 ? v3n(v3sub(P0[nx], P0[b])) : v3n(v3sub(P0[b], P0[I['Left' + f + 2]])), n)); });
+  const rot = {}; out.rot = rot;
+  const set = (f, loc) => { for (let k = 1; k <= 3; k++) rot[I['Left' + f + k]] = loc[k - 1]; };
+  // solid around the hand: the handguard box (rifles) or the grip, frame and trigger guard (pistols)
+  const box = (p, c, h) => { const q = [Math.abs(p[0] - c[0]) - h[0], Math.abs(p[1] - c[1]) - h[1], Math.abs(p[2] - c[2]) - h[2]]; return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0); };
+  const sd = rifle ? (p) => box(p, [0, (hgb[1] + hgb[2]) / 2, S[2]], [hgb[0], (hgb[2] - hgb[1]) / 2, 0.15]) - 0.004
+    : (p) => Math.min(vmGripSd(g, F, p), box(p, [0, (tb[1] + tb[2]) / 2 - 0.02, (tb[3] + tb[4]) / 2], [tb[0], (tb[2] - tb[1]) / 2 + 0.02, (tb[4] - tb[3]) / 2]));
+  const pen = (pts) => { let s = 0; for (const x of pts) { const d = sd(x.p) - K.r; if (d < 0) s += d * d; } return s; };
+  // thumb along the left side, pointing forward
+  const hw = rifle ? hgb[0] : g.hw, xl = -(hw + K.r), ty = rifle ? hgb[1] + 0.012 : 0.004, tg = [xl, ty, rifle ? S[2] - 0.05 : g.a[2] - 0.045], fwd = [0, 0, -1];
+  const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.LeftMiddle1], P0[hb]));
+  const mk = ([o, a1, a2]) => [qMul(qAx(op[0], op[1], op[2], o), qAx(ax[0][0], ax[0][1], ax[0][2], a1)), qAx(ax[1][0], ax[1][1], ax[1][2], a2), qAx(ax[2][0], ax[2][1], ax[2][2], a2 * 0.8)];
+  const best = vmSearch([[-1.4, 1.4], [-0.6, 1.4], [-0.3, 1.4]], (x) => {
+    const C = chain('Thumb', mk(x)), d = v3sub(C.tip, tg), dir = v3n(v3sub(C.tip, C.J[2].p));
+    let hug = 0, rt = 0; for (const q of C.pts) if (q.s > 0) { const e = sd(q.p) - K.r - 0.002; if (e > 0) hug += e * e; if (rthumb) for (const r of rthumb) { const dd = Math.hypot(q.p[0] - r[0], q.p[1] - r[1], q.p[2] - r[2]) - 0.018; if (dd < 0) rt += dd * dd; } }
+    let side = 0; for (const q of C.pts) if (q.s > 0) { const e = q.p[0] + hw + 0.006; if (e > 0) side += e * e; }
+    return K.thHug * hug + v3dot(d, d) + 40 * pen(C.pts) + 40 * side + 4 * rt + 0.0005 * (1 - v3dot(dir, fwd));
+  });
+  set('Thumb', mk(best));
+  return out;
 }
 function vmArmsPose(c, M, base, Hq, Hp, PL, HLq, WL) {
   const nb = M.nb, B = M.B, P0 = M.P0, I = M.idx, L = base.L, D = new Array(nb), p = new Array(nb);
