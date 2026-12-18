@@ -3054,7 +3054,7 @@ function nadesTick(dt) {
   }
 }
 function explodeHE(n) {
-  const p = n.pos; fxExplosion(p, false); AU.boom(p, false); zExplosion(p, 9, 150); noise(p, 60, n.owner.team, 'shot', n.owner);
+  const p = n.pos; fxExplosion(p, false); AU.boom(p, false); zExplosion(p, 9, 150, n.owner); noise(p, 60, n.owner.team, 'shot', n.owner);
   const src = [p[0], p[1] + 0.25, p[2]];
   for (const c of G.chars) {
     if (!c.alive || (!G.ff && c.team === n.owner.team && c !== n.owner)) continue;
@@ -3548,7 +3548,7 @@ function pveLoop(n, vol) {
   return { src, g, set(v) { g.gain.setTargetAtTime(v, c.currentTime, 0.08); }, stop() { try { src.stop(); } catch (e) { /* stopped */ } } };
 }
 
-// ===== MODE ZOMBIE (PvE, solo): 8 waves of 30 s on Kota Pasir at night =====
+// ===== MODE ZOMBIE (PvE, solo or co-op up to 4): 8 waves of 30 s on Kota Pasir at night =====
 // Buy only in safe zones A/B during the 15 s break. Treasure packs (weapon / money) appear around the map.
 // At the end of each wave a gas bomb clears the zombies. Wave 7: supply drop + radio names the pick-up point,
 // after wave 8 the helicopter arrives there; reach it before it lands.
@@ -3595,26 +3595,40 @@ function zPortals() {
 }
 function distRect(R, p) { const dx = Math.max(R[0] - p[0], 0, p[0] - R[2]), dz = Math.max(R[1] - p[2], 0, p[2] - R[3]); return Math.hypot(dx, dz); }
 function zNearestPortal(p) { let b = ZM.portals[0], bd = 1e9; for (const q of ZM.portals) { const d = distXZ(p, q); if (d < bd) { bd = d; b = q; } } return b; }
-function zSay(text, dur) { AU.radio && AU.radio(); $('#zsub').textContent = '📻 ' + text; ZM.subT = dur || 5; }
-function zStart() {
-  const keep = SET.size; SET.size = 0; newMatch([{ name: SET.name || 'Kamu', team: 'CT' }]); SET.size = keep;
-  const P = G.player;
-  P.inv[1] = null; P.inv[2] = { w: 'p18', mag: WPN.p18.mag, res: WPN.p18.res * 2 }; P.inv[4] = []; P.armor = 0; P.helmet = false; P.money = 800; switchTo(P, 2);
-  const sp = [ (ZONE_B[0] + ZONE_B[2]) / 2, (ZONE_B[1] + ZONE_B[3]) / 2 ]; P.pos = [sp[0], floorAt(sp[0], sp[1]) + 0.02, sp[1]]; P.prev = P.pos.slice(); P.rpos = P.pos.slice(); P.yaw = PI;
-  Object.assign(ZM, { on: true, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], toSpawn: 0, spawnT: 0, elites: [], extract: null, supply: null, heli: null, gasT: 0, done: null, subT: 0, alive: 0, obj: null, wt: 0, fastLeft: 0 });
-  P.zCarry = false;
+function zSay(text, dur) { AU.radio && AU.radio(); $('#zsub').textContent = '📻 ' + text; ZM.subT = dur || 5; zNet(['zs', text, dur || 5]); }
+// ----- co-op helpers: every human in the match is a survivor; the host simulates, friends get events + snapshots -----
+const zPlayers = () => G.chars, zAlive = () => G.chars.filter((c) => c.alive);
+function zNet(e) { if (typeof NET !== 'undefined' && NET.host) netEv(e); }
+function zMsg(t, s, cls, d) { uiMsg(t, s, cls, d); zNet(['zm', t, s, cls, d]); }
+function zMsgTo(c, t, s, cls, d) { if (c === G.player) uiMsg(t, s, cls, d); else zNet(['zmp', c.id, t, s, cls, d]); }
+function zSnd(n, pos, vol, range) { pveSnd(n, pos, vol, range); zNet(['ps', n, pos ? [r2(pos[0]), r2(pos[1]), r2(pos[2])] : null, vol, range || 0]); }
+function zSndTo(c, n, vol) { if (c === G.player) pveSnd(n, null, vol); else zNet(['psp', c.id, n, vol]); }
+function zNearestPlayer(p) { let b = null, bd = 1e9; for (const c of zAlive()) { const d = distXZ(p, c.pos); if (d < bd) { bd = d; b = c; } } return b; }
+function zMinPlayerDist(p) { let bd = 1e9; for (const c of zAlive()) bd = Math.min(bd, distXZ(p, c.pos)); return bd; }
+function zInitPlayer(c, i, keep) {
+  if (!keep) { c.inv[1] = null; c.money = 800; c.armor = 0; c.helmet = false; c.inv[4] = []; }
+  c.inv[2] = c.inv[2] && keep ? c.inv[2] : { w: 'p18', mag: WPN.p18.mag, res: WPN.p18.res * 2 }; c.inv[3] = { w: 'knife', mag: 0, res: 0 }; c.inv[5] = null;
+  c.team = 'CT'; c.alive = true; c.hp = 100; c.zCarry = false; c.vel = [0, 0, 0];
+  const sx = (ZONE_B[0] + ZONE_B[2]) / 2 + ((i % 2) * 2 - 1) * (i > 0 ? 1.4 : 0), sz = (ZONE_B[1] + ZONE_B[3]) / 2 + (i >> 1) * 1.6;
+  c.pos = [sx, floorAt(sx, sz) + 0.02, sz]; c.prev = c.pos.slice(); c.rpos = c.pos.slice(); c.yaw = PI; c.tp = (c.tp || 0) + 1;
+  switchTo(c, c.inv[1] ? 1 : 2);
+}
+function zStart(humans) {
+  const keep = SET.size; SET.size = 0; newMatch(humans || [{ name: SET.name || 'Kamu', team: 'CT' }]); SET.size = keep;
+  Object.assign(ZM, { on: true, client: false, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], toSpawn: 0, spawnT: 0, elites: [], extract: null, supply: null, heli: null, gasT: 0, done: null, subT: 0, alive: 0, obj: null, wt: 0, fastLeft: 0 });
+  G.chars.forEach((c, i) => zInitPlayer(c, i, false));
   G.zombies = ZM.zs; G.zmode = true; G.round.phase = 'live'; G.buyUntil = -1;
   ZM.portal = zPortal(); ZM.portals = zPortals(); zSpawnPacks(2);
-  show('#zhud', true); $('#top').style.display = 'none'; $('#alive').style.display = 'none';
-  pveWarmAudio(); zLoops(true);
-  uiMsg('MODE ZOMBIE', 'Tiap gelombang: ambil kotak yang diminta radio, bawa ke safe zone A/B. Zombie keluar dari 5 portal.', '', 6);
+  zHudOn(); pveWarmAudio(); zLoops(true);
+  zMsg('MODE ZOMBIE', 'Tiap gelombang: ambil kotak yang diminta radio, bawa ke safe zone A/B. Zombie keluar dari 5 portal.', '', 6);
   zRadio('radio_r1');
 }
+function zHudOn() { show('#zhud', true); $('#top').style.display = 'none'; $('#alive').style.display = 'none'; }
 function zStop() { ZM.on = false; G.zmode = false; G.zombies = null; zLoops(false); show('#zhud', false); show('#zshop', false); $('#top').style.display = ''; $('#alive').style.display = ''; }
 function zLoops(on) { const L = ZM.loops || {}; for (const k in L) if (L[k]) L[k].stop(); ZM.loops = {}; ZM.loopsOn = on; }
 // loops start once their sound has been decoded (decoding is async)
 function zLoop(k, n, v) { const L = ZM.loops; if (!L[k] && ZM.loopsOn) L[k] = pveLoop(n, 0) || null; if (L[k]) L[k].set(v); }
-function zRadio(n) { AU.radio && AU.radio(); pveSnd(n, null, 0.9); if (PVE.sub[n]) { $('#zsub').textContent = '📻 ' + PVE.sub[n]; ZM.subT = 4.5; } }
+function zRadio(n) { AU.radio && AU.radio(); pveSnd(n, null, 0.9); if (PVE.sub[n]) { $('#zsub').textContent = '📻 ' + PVE.sub[n]; ZM.subT = 4.5; } zNet(['zr', n]); }
 function zInZone(p) { return inRect(ZONE_A, p[0], p[2]) ? 'A' : inRect(ZONE_B, p[0], p[2]) ? 'B' : null; }
 // ---------- main tick ----------
 function zTick(dt) {
@@ -3624,17 +3638,21 @@ function zTick(dt) {
   if (ZM.phase === 'buy' && ZM.t <= 0) zWaveStart();
   else if (ZM.phase === 'wave') { ZM.wt += dt; zObjTick(dt); }
   else if (ZM.phase === 'count') {
-    if (ZM.t <= 1.6 && !ZM.whistle && ZM.round < Z_WAVES) { ZM.whistle = true; pveSnd('gas_whistle', null, 0.9); zDropCans(); }
+    if (ZM.t <= 1.6 && !ZM.whistle && ZM.round < Z_WAVES) { ZM.whistle = true; zSnd('gas_whistle', null, 0.9); zDropCans(); }
     if (ZM.t <= 0) { if (ZM.round >= Z_WAVES) zExtractStart(); else zGas(); }
   } else if (ZM.phase === 'gas') { for (const z of ZM.zs) if (z.alive && G.time >= (z.gasAt || 0)) zKill(z, null, false, true); if (ZM.t <= 0) zBuyStart(); }
   else if (ZM.phase === 'buy') { for (const z of ZM.zs) if (z.alive) zKill(z, null, false, true); }
   else if (ZM.phase === 'extract') {
-    if (ZM.t <= 0) { const inZ = zInZone(P.pos) === ZM.extract; if (inZ) zEnd(true); else if (!ZM.heliWait) { ZM.heliWait = true; ZM.t = 6; uiMsg('HELIKOPTER MENUNGGU', 'Cepat ke titik ' + ZM.extract + '! 6 detik lagi', 'bad', 3); } else zEnd(false, 'Helikopter pergi tanpamu'); }
-    else if (zInZone(P.pos) === ZM.extract && ZM.heliWait) zEnd(true);
+    const al = zAlive(), inZ = al.filter((c) => zInZone(c.pos) === ZM.extract);
+    if (ZM.t <= 0) {
+      if (al.length && inZ.length === al.length) zEnd(true);
+      else if (!ZM.heliWait) { ZM.heliWait = true; ZM.t = 6; zMsg('HELIKOPTER MENUNGGU', 'Semua ke titik ' + ZM.extract + '! 6 detik lagi', 'bad', 3); }
+      else if (inZ.length) zEnd(true); else zEnd(false, 'Helikopter pergi tanpa kalian');
+    } else if (ZM.heliWait && al.length && inZ.length === al.length) zEnd(true);
   }
   // spawning: steady stream from the portals for as long as the wave lasts, more and faster each wave
   if (ZM.phase === 'wave' || ZM.phase === 'count' || ZM.phase === 'extract') {
-    const r = Math.max(1, ZM.round), cap = Math.min(TOUCH ? 16 : 22, 6 + r * 2), alive = ZM.zs.filter((z) => z.alive).length;
+    const r = Math.max(1, ZM.round), np = zPlayers().length, cap = Math.min((TOUCH ? 16 : 22) + (np - 1) * 4, Math.round((6 + r * 2) * (1 + (np - 1) * 0.3))), alive = ZM.zs.filter((z) => z.alive).length;
     ZM.spawnT -= dt;
     if (ZM.spawnT <= 0 && alive < cap) { ZM.spawnT = Math.max(0.55, 1.7 - r * 0.13) * rand(0.7, 1.3); zSpawn(zPickType(), null); }
   }
@@ -3646,69 +3664,76 @@ function zTick(dt) {
   zLoop('amb', 'amb_night_desert', 0.35); zLoop('portal', 'amb_portal', clamp(1 - dist3(P.pos, zNearestPortal(P.pos)) / 22, 0, 1) * 0.6);
   zLoop('heart', 'heartbeat_low', P.alive && P.hp < 35 ? 0.55 : 0);
   if (ZM.phase === 'extract') zLoop('heli', 'heli_loop', clamp(1 - ZM.t / Z_EXTRACT_T, 0.2, 1) * 0.7);
-  if (P.alive && P.hp <= 0) zEnd(false, 'Kamu tewas');
+  if (!zAlive().length) zEnd(false, zPlayers().length > 1 ? 'Semua tewas' : 'Kamu tewas');
 }
 function zWaveStart() {
   ZM.round++; ZM.phase = 'wave'; ZM.t = 0; ZM.wt = 0; ZM.whistle = false; ZM.eliteMsg = false; ZM.spawnT = 0.5;
   const r = ZM.round; ZM.fastLeft = randi(1, 2) + (r >= 5 ? 1 : 0);
   ZM.elites = (Z_ELITES[r] || []).slice(); ZM.eliteAt = 8;
-  show('#zshop', false); pveSnd('round_start', null, 0.8);
-  const P = G.player; let p = null;
+  show('#zshop', false); zSnd('round_start', null, 0.8);
+  let p = null;
   for (const md of [38, 30, 22, 14]) { p = zRandOpen(md); if (p && distRect(ZONE_A, p) > 18 && distRect(ZONE_B, p) > 18) break; }
   ZM.obj = { p, rot: rand(0, TAU), state: 'ground', name: Z_ITEMS[(r - 1) % Z_ITEMS.length] };
-  uiMsg('GELOMBANG ' + r + ' / ' + Z_WAVES, 'Ambil ' + ZM.obj.name + ' (tanda biru di radar) lalu bawa ke safe zone', 'bad', 3.5);
+  zMsg('GELOMBANG ' + r + ' / ' + Z_WAVES, 'Ambil ' + ZM.obj.name + ' (tanda biru di radar) lalu bawa ke safe zone', 'bad', 3.5);
   setTimeout(() => { if (ZM.obj && ZM.obj.state === 'ground') zSay('Markas: Ambil ' + ZM.obj.name + ' — lokasinya sudah ditandai biru di radar. Bawa ke safe zone A atau B!', 6); }, 900);
   if (r === 7) { ZM.extract = Math.random() < 0.5 ? 'A' : 'B'; setTimeout(() => zRadio('radio_r7_' + ZM.extract), 7000); zSupplyStart(); }
   if (r > 1) zSpawnPacks(r < 4 ? 2 : 3);
-  P.zCarry = false;
+  for (const c of zPlayers()) c.zCarry = false;
 }
 // pick up the item with E, carry it (a little slower) into safe zone A or B, then 5 s until the gas drops
 function zObjTick(dt) {
-  const O = ZM.obj, P = G.player; if (!O || !O.p || !P.alive) return;
+  const O = ZM.obj; if (!O || !O.p) return;
   if (O.state === 'ground') {
-    O.beep = (O.beep || 0) - dt; if (O.beep <= 0) { O.beep = 1.2; pveSnd('pack_beacon', O.p, 0.5, 22); }
-    if (P.input.use && distXZ(P.pos, O.p) < 1.9 && Math.abs(P.pos[1] - O.p[1]) < 1.6) {
-      O.state = 'carried'; P.zCarry = true; pveSnd('pickup_weapon', null, 0.8);
-      zSay('Markas: ' + O.name[0].toUpperCase() + O.name.slice(1) + ' sudah di tanganmu. Kembali ke safe zone A atau B!', 5);
+    O.beep = (O.beep || 0) - dt; if (O.beep <= 0) { O.beep = 1.2; zSnd('pack_beacon', O.p, 0.5, 22); }
+    const c = zAlive().find((q) => q.input.use && distXZ(q.pos, O.p) < 1.9 && Math.abs(q.pos[1] - O.p[1]) < 1.6);
+    if (c) {
+      O.state = 'carried'; O.carrier = c; c.zCarry = true; zSndTo(c, 'pickup_weapon', 0.8);
+      zSay('Markas: ' + O.name[0].toUpperCase() + O.name.slice(1) + (zPlayers().length > 1 ? ' dibawa ' + c.name + '. Lindungi dia sampai' : ' sudah di tanganmu. Kembali ke') + ' safe zone A atau B!', 5);
       for (let i = 0; i < 3; i++) setTimeout(() => { if (ZM.phase === 'wave') zSpawn(zPickType(), null); }, 400 + i * 500); // the noise draws more of them
     }
   } else if (O.state === 'carried') {
-    const z = zInZone(P.pos);
+    const c = O.carrier;
+    if (!c || !c.alive) { O.state = 'ground'; O.p = c ? [c.pos[0], floorAt(c.pos[0], c.pos[2]), c.pos[2]] : O.p; if (c) c.zCarry = false; O.carrier = null; zSay('Markas: Kotaknya jatuh! Ambil lagi — sudah ditandai di radar.', 4); return; }
+    O.p = [c.pos[0], c.pos[1], c.pos[2]];
+    const z = zInZone(c.pos);
     if (z) {
-      O.state = 'done'; P.zCarry = false; ZM.phase = 'count'; ZM.t = Z_GAS_COUNT; ZM.whistle = false; pveSnd('shop_buy', null, 0.9);
+      O.state = 'done'; c.zCarry = false; O.carrier = null; ZM.phase = 'count'; ZM.t = Z_GAS_COUNT; ZM.whistle = false; zSnd('shop_buy', null, 0.9);
       const last = ZM.round >= Z_WAVES;
       zSay(last ? 'Markas: Diterima! Helikopter segera berangkat ke titik ' + ZM.extract + ' — bertahan 5 detik!' : 'Markas: Diterima di safe zone ' + z + '. Bom gas dilepas dalam 5 detik — bertahan!', 5);
-      uiMsg('', last ? 'Helikopter berangkat dalam 5 detik' : 'Gas dalam 5 detik', 'good', 2);
+      zMsg('', last ? 'Helikopter berangkat dalam 5 detik' : 'Gas dalam 5 detik', 'good', 2);
     }
   }
 }
 function zGas() {
-  ZM.phase = 'gas'; ZM.t = 3.2; pveSnd('gas_burst', null, 1);
+  ZM.phase = 'gas'; ZM.t = 3.2; zSnd('gas_burst', null, 1); zNet(['zgas']);
   for (const z of ZM.zs) if (z.alive) z.gasAt = G.time + rand(0.15, 1.1);
   ZM.toSpawn = 0; ZM.elites = []; ZM.gasT = G.time; show('#zgas', true); setTimeout(() => show('#zgas', false), 3200);
   for (const c of ZM.cans) for (let i = 0; i < 6; i++) part({ p: [c.p[0] + rand(-1, 1), c.p[1] + 0.5, c.p[2] + rand(-1, 1)], v: [rand(-2, 2), rand(0.5, 2), rand(-2, 2)], grav: -0.2, drag: 1.2, t: 0, max: rand(2.2, 3.4), s0: 1.2, s1: 6, col: [0.45, 0.8, 0.3, 0.6], rot: rand(0, 6), vr: 0, tile: ATL.SMOKE, add: false });
 }
 function zBuyStart() {
-  ZM.phase = 'buy'; ZM.t = Z_BUY_T; ZM.cans = []; const P = G.player;
-  P.money = Math.min(16000, P.money + 250); pveSnd('round_clear', null, 0.8); setTimeout(() => pveSnd('buy_phase', null, 0.7), 1200);
-  uiMsg('GELOMBANG ' + ZM.round + ' SELESAI', '+$250 • Belanja di safe zone (tekan B / BELI) — 15 detik', 'good', 3); ZM.obj = null;
+  ZM.phase = 'buy'; ZM.t = Z_BUY_T; ZM.cans = [];
+  zPlayers().forEach((c, i) => { c.money = Math.min(16000, c.money + 250); if (!c.alive) { zInitPlayer(c, i, true); if (c === G.player) G.spec = null; zMsgTo(c, '', 'Kamu hidup lagi di safe zone B', 'good', 2.5); } });
+  zSnd('round_clear', null, 0.8); setTimeout(() => zSnd('buy_phase', null, 0.7), 1200);
+  zMsg('GELOMBANG ' + ZM.round + ' SELESAI', '+$250 • Belanja di safe zone (tekan B / BELI) — 15 detik', 'good', 3); ZM.obj = null;
   if (ZM.round === 1 || Math.random() < 0.35) setTimeout(() => zRadio('radio_safe'), 1800);
 }
 function zExtractStart() {
-  ZM.phase = 'extract'; ZM.t = Z_EXTRACT_T; ZM.heliWait = false; ZM.obj = null; if (!ZM.extract) ZM.extract = zInZone(G.player.pos) || 'A';
-  pveSnd('heli_arrive', null, 0.8);
-  uiMsg('HELIKOPTER DATANG', 'Lari ke titik ' + ZM.extract + ' sebelum mendarat!', 'good', 3.5); zRadio('radio_r8');
+  ZM.phase = 'extract'; ZM.t = Z_EXTRACT_T; ZM.heliWait = false; ZM.obj = null; if (!ZM.extract) ZM.extract = 'A';
+  zSnd('heli_arrive', null, 0.8);
+  zMsg('HELIKOPTER DATANG', 'Lari ke titik ' + ZM.extract + ' sebelum mendarat!', 'good', 3.5); zRadio('radio_r8');
 }
 function zEnd(win, why) {
   if (ZM.done) return; ZM.done = win ? 'win' : 'lose';
-  const P = G.player; if (!win && P.alive) { P.alive = false; P.deadT = G.time; P.deathYaw = P.yaw; }
-  if (win) { zRadio('radio_extract'); pveSnd('extraction_win', null, 0.9); } else pveSnd('game_over', null, 0.9);
-  setTimeout(() => {
-    zLoops(false); G.matchOver = win ? P.team : 'Z'; G.state = 'over'; if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); }
-    $('#endT').textContent = win ? 'KAMU SELAMAT!' : 'KAMU GUGUR'; $('#endT').className = win ? 'good' : 'bad';
-    $('#endS').textContent = win ? `Dijemput helikopter • ${ZM.kills} zombie dibasmi` : `${why || ''} • gelombang ${ZM.round}/${Z_WAVES} • ${ZM.kills} zombie dibasmi`;
-    show('#end', true); show('#hud', false); show('#touch', false);
-  }, win ? 2500 : 1800);
+  if (win) zRadio('radio_extract'); zSnd(win ? 'extraction_win' : 'game_over', null, 0.9);
+  const sub = win ? `Dijemput helikopter • ${ZM.kills} zombie dibasmi` : `${why || ''} • gelombang ${ZM.round}/${Z_WAVES} • ${ZM.kills} zombie dibasmi`;
+  zNet(['zend', win ? 1 : 0, sub]);
+  setTimeout(() => zEndScreen(win, sub), win ? 2500 : 1800);
+}
+function zEndScreen(win, sub) {
+  const P = G.player; zLoops(false); G.matchOver = win ? P.team : 'Z'; G.state = 'over'; if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); }
+  $('#endT').textContent = win ? (zPlayers().length > 1 ? 'KALIAN SELAMAT!' : 'KAMU SELAMAT!') : (zPlayers().length > 1 ? 'TIM GUGUR' : 'KAMU GUGUR'); $('#endT').className = win ? 'good' : 'bad';
+  $('#endS').textContent = sub; $('#endTbl').innerHTML = zPlayers().length > 1 ? '<table><thead><tr><th>Pemain</th><th>Zombie</th><th>Uang</th></tr></thead><tbody>' + zPlayers().map((c) => `<tr class="${c === P ? 'me' : ''}"><td>${esc(c.name)}</td><td>${c.kills}</td><td>$${c.money}</td></tr>`).join('') + '</tbody></table>' : '';
+  show('#end', true); show('#hud', false); show('#touch', false);
 }
 // ---------- spawning ----------
 function zPickType() {
@@ -3718,36 +3743,35 @@ function zPickType() {
 function zSpawn(type, at, emerge) {
   const T = Z_TYPES[type], M = PVE.models[type]; if (!T || !M) return null;
   const z = new Char(type, 'T', true); CHAR_ID--; z.id = 2000 + ((ZM.sid = (ZM.sid || 0) + 1) % 5000);
-  z.zModel = type; z.zType = T; z.alive = true; z.hp = z.maxHp = Math.round(T.hp * (T.elite ? 1 + (ZM.round - 1) * 0.08 : 1)); z.vel = [0, 0, 0];
+  z.zModel = type; z.zType = T; z.alive = true; z.hp = z.maxHp = Math.round(T.hp * (T.elite ? (1 + (ZM.round - 1) * 0.08) * (1 + (zPlayers().length - 1) * 0.35) : 1)); z.vel = [0, 0, 0];
   z._tint = T.elite ? [1, 1, 1] : [rand(0.85, 1.05), rand(0.85, 1.0), rand(0.85, 1.0)]; z.zFlashTint = [1.8, 0.6, 0.55];
   if (!T.elite && M.stained && Math.random() < 0.5) z.zTex = M.stained;
   let p, pt = null;
   if (at) p = at;
   else {
-    const P = G.player, far = ZM.portals.filter((q) => distXZ(q, P.pos) > 12); pt = pick(far.length ? far : ZM.portals);
+    const far = ZM.portals.filter((q) => zMinPlayerDist(q) > 12); pt = pick(far.length ? far : ZM.portals);
     for (let k = 0; k < 8; k++) { const a = rand(0, TAU), rr = rand(0.8, 1.8); p = [pt[0] + Math.cos(a) * rr, pt[1], pt[2] + Math.sin(a) * rr]; const ni = navIdx(p[0], p[2]); if (ni >= 0 && navOk[ni]) break; p = [pt[0], pt[1], pt[2]]; }
-    if (Math.random() < 0.35) pveSnd('portal_spawn', pt, 0.7, 35);
+    if (Math.random() < 0.35) zSnd('portal_spawn', pt, 0.7, 35);
     for (let i = 0; i < 5; i++) part({ p: [p[0] + rand(-0.4, 0.4), p[1] + rand(0.2, 1.6), p[2] + rand(-0.4, 0.4)], v: [rand(-0.6, 0.6), rand(0.3, 1.2), rand(-0.6, 0.6)], grav: -0.3, drag: 1.5, t: 0, max: rand(0.6, 1.1), s0: 0.3, s1: 0.9, col: [0.55, 0.25, 0.9, 0.55], rot: rand(0, 6), vr: 0, tile: ATL.SMOKE, add: true });
   }
-  z.pos = [p[0], floorAt(p[0], p[2]) + 0.02, p[2]]; z.prev = z.pos.slice(); z.rpos = z.pos.slice(); z.yaw = at || !pt ? rand(0, TAU) : Math.atan2(-(G.player.pos[0] - p[0]), -(G.player.pos[2] - p[2]));
+  z.pos = [p[0], floorAt(p[0], p[2]) + 0.02, p[2]]; z.prev = z.pos.slice(); z.rpos = z.pos.slice(); const np_ = zNearestPlayer(p); z.yaw = at || !pt || !np_ ? rand(0, TAU) : Math.atan2(-(np_.pos[0] - p[0]), -(np_.pos[2] - p[2]));
   z.repath = rand(0, 0.8); z.path = null; z.atkCd = rand(0.3, 1); z.state = 'spawn'; z.stateT = 0; z.ev = false;
-  if (T.elite) { z.speed = T.speed; zPlay(z, emerge ? 'Zombie Emerge Ground' : T.idle, !emerge); z.stateEnd = at ? 0.3 : 1.2; if (T.elite === 'brute') { zPlay(z, 'Brute Roar', false); z.stateEnd = 2.4; pveSnd('brute_roar', z.pos, 1, 60); } if (T.elite === 'chainsaw') { z.loop = pveLoop('chainsaw_idle', 0); zPlay(z, 'Chainsaw Rev', false); z.stateEnd = 1.8; pveSnd('chainsaw_rev', z.pos, 1, 45); } }
+  if (T.elite) { z.speed = T.speed; zPlay(z, emerge ? 'Zombie Emerge Ground' : T.idle, !emerge); z.stateEnd = at ? 0.3 : 1.2; if (T.elite === 'brute') { zPlay(z, 'Brute Roar', false); z.stateEnd = 2.4; zSnd('brute_roar', z.pos, 1, 60); } if (T.elite === 'chainsaw') { z.loop = pveLoop('chainsaw_idle', 0); zPlay(z, 'Chainsaw Rev', false); z.stateEnd = 1.8; zSnd('chainsaw_rev', z.pos, 1, 45); } }
   else {
     // every wave has 1-2 (later 3) sprinters mixed in at random, plus a spread of walking speeds
     const r = ZM.round, fast = !emerge && ZM.fastLeft > 0 && Math.random() < 0.3, run = fast || (r >= 4 && Math.random() < 0.06 + (r - 4) * 0.04), limp = !run && Math.random() < 0.25;
     if (fast) ZM.fastLeft--;
     z.walk = run ? 'Zombie Run' : limp ? 'Zombie Walk Limp' : 'Zombie Walk'; z.speed = run ? rand(2.8, 3.4) : limp ? 0.7 : rand(0.85, 1.15); z.zRate = run ? 1 : rand(1.0, 1.45);
-    if (emerge) { zPlay(z, 'Zombie Emerge Ground', false); z.stateEnd = 3.0; pveSnd('z_emerge', z.pos, 0.8, 25); }
+    if (emerge) { zPlay(z, 'Zombie Emerge Ground', false); z.stateEnd = 3.0; zSnd('z_emerge', z.pos, 0.8, 25); }
     else { zPlay(z, 'Zombie Portal Spawn', false); z.stateEnd = 1.5; }
   }
   ZM.zs.push(z); return z;
 }
 function zRandOpen(minFromPlayer) {
-  const P = G.player;
   for (let k = 0; k < 400; k++) {
     const x = randi(4, MW - 4), zz = randi(4, MD - 4), i = x + zz * MW; if (!cOpen[i] || cRoof[i] > 0) continue;
     const ni = navIdx(x + 0.5, zz + 0.5); if (ni < 0 || !navOk[ni]) continue;
-    const p = [x + 0.5, cFloor[i], zz + 0.5]; if (zInZone(p) || distXZ(p, P.pos) < minFromPlayer || distXZ(p, zNearestPortal(p)) < 8) continue;
+    const p = [x + 0.5, cFloor[i], zz + 0.5]; if (zInZone(p) || zMinPlayerDist(p) < minFromPlayer || distXZ(p, zNearestPortal(p)) < 8) continue;
     if (overlapsPre([p[0], p[1] + 0.5, p[2]])) continue;
     return p;
   }
@@ -3761,56 +3785,66 @@ function zSpawnPacks(n) {
   }
 }
 function zPacksTick(dt) {
-  const P = G.player;
   for (const k of ZM.packs) {
     if (k.opened) { k.openT += dt; continue; }
-    k.beep -= dt; if (k.beep <= 0) { k.beep = 1.6; pveSnd('pack_beacon', k.p, 0.35, 14); }
-    if (P.alive && P.input.use && distXZ(P.pos, k.p) < 1.7 && Math.abs(P.pos[1] - k.p[1]) < 1.5) zOpenPack(k);
+    k.beep -= dt; if (k.beep <= 0) { k.beep = 1.6; zSnd('pack_beacon', k.p, 0.35, 14); }
+    const c = zAlive().find((q) => q.input.use && distXZ(q.pos, k.p) < 1.7 && Math.abs(q.pos[1] - k.p[1]) < 1.5);
+    if (c) zOpenPack(k, c);
   }
   ZM.packs = ZM.packs.filter((k) => !k.opened || k.openT < 20);
 }
-function zOpenPack(k) {
-  const P = G.player; k.opened = true; k.openT = 0; pveSnd('pack_open', k.p, 0.9, 20);
-  if (k.kind === 'money') { const m = Math.round((300 + Math.random() * 400) * (1 + ZM.round * 0.1) / 10) * 10; P.money = Math.min(16000, P.money + m); pveSnd('pickup_money', null, 0.8); uiMsg('', '+$' + m, 'good', 1.8); }
+function zOpenPack(k, P) {
+  k.opened = true; k.openT = 0; zSnd('pack_open', k.p, 0.9, 20);
+  if (k.kind === 'money') { const m = Math.round((300 + Math.random() * 400) * (1 + ZM.round * 0.1) / 10) * 10; P.money = Math.min(16000, P.money + m); zSndTo(P, 'pickup_money', 0.8); zMsgTo(P, '', '+$' + m, 'good', 1.8); }
   else {
     const w = pick(Z_PACK_WPN), W = WPN[w];
     if (P.inv[W.slot] && P.inv[W.slot].w !== w) dropItem(P, W.slot, false);
-    P.inv[W.slot] = { w, mag: W.mag, res: W.res }; switchTo(P, W.slot); pveSnd('pickup_weapon', null, 0.8); uiMsg('', 'Dapat ' + W.name + '!', 'good', 2);
+    P.inv[W.slot] = { w, mag: W.mag, res: W.res }; switchTo(P, W.slot); zSndTo(P, 'pickup_weapon', 0.8); zMsgTo(P, '', 'Dapat ' + W.name + '!', 'good', 2);
   }
 }
 // ---------- gas canisters & supply drop ----------
 function zDropCans() {
-  const P = G.player; ZM.cans = [];
-  for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + rand(-0.4, 0.4), d = rand(8, 18), x = clamp(P.pos[0] + Math.cos(a) * d, 4, MW - 4), z = clamp(P.pos[2] + Math.sin(a) * d, 4, MD - 4); ZM.cans.push({ p: [x, floorAt(x, z) + 30, z], y0: floorAt(x, z), v: 0, rot: rand(0, TAU) }); }
+  ZM.cans = [];
+  for (let i = 0; i < 4; i++) { const P = pick(zAlive().length ? zAlive() : zPlayers()), a = i * TAU / 4 + rand(-0.4, 0.4), d = rand(8, 18), x = clamp(P.pos[0] + Math.cos(a) * d, 4, MW - 4), z = clamp(P.pos[2] + Math.sin(a) * d, 4, MD - 4); ZM.cans.push({ p: [x, floorAt(x, z) + 30, z], y0: floorAt(x, z), v: 0, rot: rand(0, TAU) }); }
 }
 function zCansTick(dt) { for (const c of ZM.cans) if (c.p[1] > c.y0) { c.v += 30 * dt; c.p[1] = Math.max(c.y0, c.p[1] - c.v * dt); } }
 function zSupplyStart() {
-  pveSnd('supply_plane', null, 0.8); const zr = ZM.extract === 'A' ? ZONE_A : ZONE_B, x = (zr[0] + zr[2]) / 2 + rand(-3, 3), z = (zr[1] + zr[3]) / 2 + rand(-3, 3);
+  zSnd('supply_plane', null, 0.8); const zr = ZM.extract === 'A' ? ZONE_A : ZONE_B, x = (zr[0] + zr[2]) / 2 + rand(-3, 3), z = (zr[1] + zr[3]) / 2 + rand(-3, 3);
   ZM.supply = { p: [x, floorAt(x, z) + 45, z], y0: floorAt(x, z), landed: false, opened: false, openT: 0, rot: rand(0, TAU) };
   setTimeout(() => zRadio('radio_supply'), 4500);
 }
 function zSupplyTick(dt) {
-  const S = ZM.supply; if (!S) return; const P = G.player;
-  if (!S.landed) { S.p[1] -= 3.2 * dt; if (S.p[1] <= S.y0) { S.p[1] = S.y0; S.landed = true; pveSnd('supply_land', S.p, 1, 40); uiMsg('', 'Kotak suplai mendarat di titik ' + ZM.extract, 'good', 2.5); } return; }
+  const S = ZM.supply; if (!S) return;
+  if (!S.landed) { S.p[1] -= 3.2 * dt; if (S.p[1] <= S.y0) { S.p[1] = S.y0; S.landed = true; zSnd('supply_land', S.p, 1, 40); zMsg('', 'Kotak suplai mendarat di titik ' + ZM.extract, 'good', 2.5); } return; }
   if (S.opened) { S.openT += dt; return; }
-  if (P.alive && P.input.use && distXZ(P.pos, S.p) < 2) {
-    S.opened = true; pveSnd('pack_open', S.p, 1, 20);
-    for (const s of [1, 2]) if (P.inv[s]) { const W = WPN[P.inv[s].w]; P.inv[s].mag = W.mag; P.inv[s].res = W.res * 2; }
-    P.armor = 100; P.helmet = true; P.hp = 100; P.inv[4].push('he', 'he'); uiMsg('SUPLAI', 'Darah, rompi, amunisi & 2 granat', 'good', 2.5);
+  const c = zAlive().find((q) => q.input.use && distXZ(q.pos, S.p) < 2);
+  if (c) {
+    S.opened = true; zSnd('pack_open', S.p, 1, 20);
+    // the drop resupplies the whole squad
+    for (const P of zAlive()) {
+      for (const s2 of [1, 2]) if (P.inv[s2]) { const W = WPN[P.inv[s2].w]; P.inv[s2].mag = W.mag; P.inv[s2].res = W.res * 2; }
+      P.armor = 100; P.helmet = true; P.hp = 100; P.inv[4].push('he', 'he');
+    }
+    zMsg('SUPLAI', (zPlayers().length > 1 ? c.name + ' membuka suplai: semua dapat ' : '') + 'darah, rompi, amunisi & 2 granat', 'good', 2.5);
   }
 }
 // ---------- shop (safe zones, during the break) ----------
-function zCanShop() { return ZM.on && ZM.phase === 'buy' && G.player.alive && zInZone(G.player.pos); }
+function zCanShop(c) { c = c || G.player; return ZM.on && ZM.phase === 'buy' && c.alive && !!zInZone(c.pos); }
 function zOpenShop() {
   if (!zCanShop()) { uiMsg('', ZM.phase !== 'buy' ? 'Toko hanya buka saat jeda antar gelombang' : 'Masuk safe zone A atau B untuk belanja', 'bad', 2); return; }
   const el = $('#zshopL'); el.innerHTML = Z_SHOP.map((s, i) => `<button data-i="${i}"><b>${i + 1}</b> ${s.name}<span>$${s.price}</span></button>`).join('');
   setTxt('zshopM', '$' + G.player.money); show('#zshop', true); if (document.pointerLockElement) { UI.expectUnlock = true; document.exitPointerLock(); }
 }
 function zBuy(i) {
-  const s = Z_SHOP[i], P = G.player; if (!s || !zCanShop()) return;
-  if (P.money < s.price) { AU.uiClick(); uiMsg('', 'Uang tidak cukup', 'bad', 1.2); return; }
+  const s0 = Z_SHOP[i], P = G.player; if (!s0 || !zCanShop()) return;
+  if (P.money < s0.price) { AU.uiClick(); uiMsg('', 'Uang tidak cukup', 'bad', 1.2); return; }
+  if (typeof NET !== 'undefined' && NET.client) { NET.send({ t: 'act', a: 'zbuy', v: i }); pveSnd('shop_buy', null, 0.8); return; }
+  zBuyFor(P, i);
+}
+function zBuyFor(P, i) {
+  const s = Z_SHOP[i]; if (!s || !zCanShop(P) || P.money < s.price) return;
   if (s.k === 'hp' && P.hp >= 100) return; if (s.k === 'armor' && P.armor >= 100 && P.helmet) return; if (s.k === 'he' && P.inv[4].filter((n) => n === 'he').length >= 3) return;
-  P.money -= s.price; pveSnd('shop_buy', null, 0.8); setTxt('zshopM', '$' + P.money);
+  P.money -= s.price; zSndTo(P, 'shop_buy', 0.8); if (P === G.player) setTxt('zshopM', '$' + P.money);
   if (s.k === 'ammo') { for (const k of [1, 2]) if (P.inv[k]) { const W = WPN[P.inv[k].w]; P.inv[k].mag = W.mag; P.inv[k].res = W.res * 2; } }
   else if (s.k === 'armor') { P.armor = 100; P.helmet = true; }
   else if (s.k === 'hp') P.hp = Math.min(100, P.hp + 50);
@@ -3872,17 +3906,24 @@ function zNearUse() {
 // ===== Zombie & elite behaviour, hits and damage =====
 function zFace(z, tx, tz, dt, k = 6) { z.yaw = lerpAng(z.yaw, Math.atan2(-(tx - z.pos[0]), -(tz - z.pos[2])), Math.min(1, dt * k)); }
 function zAI(z, dt) {
-  const P = G.player, T = z.zType; z.zFlash = Math.max(0, (z.zFlash || 0) - dt);
+  const T = z.zType; z.zFlash = Math.max(0, (z.zFlash || 0) - dt);
   z.prev[0] = z.pos[0]; z.prev[1] = z.pos[1]; z.prev[2] = z.pos[2];
   const prevT = z.zT || 0; z.zT = prevT + dt * (z.zRate && z.zClip === z.walk ? z.zRate : 1); z.stateT += dt;
   const crossed = (t) => prevT < t && z.zT >= t;
   if (z.zType.elite === 'chainsaw' && z.alive && !z.loop) z.loop = pveLoop('chainsaw_idle', 0);
   if (z.loop) { const d = dist3(z.pos, AU.lp); z.loop.set(z.alive ? clamp(1 - d / 28, 0, 1) * 0.55 : 0); }
   if (!z.alive) return;
-  const tgt = P.alive ? P : null, d = tgt ? distXZ(z.pos, tgt.pos) : 99;
+  // chase the nearest survivor; whoever carries the radio's crate draws them a little more
+  z.tgtT = (z.tgtT || 0) - dt;
+  if (z.tgtT <= 0 || !z.tgt || !z.tgt.alive) {
+    z.tgtT = rand(0.35, 0.6); let best = null, bd = 1e9;
+    for (const c of zAlive()) { const dd = distXZ(z.pos, c.pos) * (c.zCarry ? 0.7 : 1); if (dd < bd) { bd = dd; best = c; } }
+    if (best !== z.tgt) z.path = null; z.tgt = best;
+  }
+  const tgt = z.tgt, d = tgt ? distXZ(z.pos, tgt.pos) : 99;
   // groans
   z.groanT = (z.groanT === undefined ? rand(1, 6) : z.groanT) - dt;
-  if (z.groanT <= 0) { z.groanT = rand(4, 9); if (d < 26) pveSnd(T.elite === 'brute' ? 'brute_step' : 'z_groan', z.pos, 0.55, 24); }
+  if (z.groanT <= 0) { z.groanT = rand(4, 9); if (d < 26) zSnd(T.elite === 'brute' ? 'brute_step' : 'z_groan', z.pos, 0.55, 24); }
   if (z.state === 'spawn' || z.state === 'act') {
     // one-shot clips: attacks fire their contact event once
     if (z.act && !z.ev && crossed(z.act.t)) { z.ev = true; z.act.fn(); }
@@ -3897,23 +3938,23 @@ function zAI(z, dt) {
   // ---- elites ----
   if (T.elite === 'spitter' && vis && d > 3.5 && d < 12 && z.atkCd <= 0) return zAct(z, 'Spitter Spit', zEv('Spitter Spit', 'spit_release'), () => zSpit(z, tgt), true, 3.2);
   if (T.elite === 'caller' && d < 16 && z.atkCd <= 0 && (vis || d < 9)) {
-    pveSnd('caller_scream', z.pos, 1, 50);
-    return zAct(z, 'Caller Summon', zEv('Caller Summon', 'summon'), () => { pveSnd('caller_summon', z.pos, 1, 40); for (let i = 0; i < 3; i++) { const a = rand(0, TAU), r = rand(2.2, 4); const p = [z.pos[0] + Math.cos(a) * r, 0, z.pos[2] + Math.sin(a) * r]; const k = navIdx(p[0], p[2]); if (k >= 0 && navOk[k]) zSpawn(pick(['Z01_Zombie', 'Z02_Woman', 'Z03_Worker']), p, true); } }, false, 14);
+    zSnd('caller_scream', z.pos, 1, 50);
+    return zAct(z, 'Caller Summon', zEv('Caller Summon', 'summon'), () => { zSnd('caller_summon', z.pos, 1, 40); for (let i = 0; i < 3; i++) { const a = rand(0, TAU), r = rand(2.2, 4); const p = [z.pos[0] + Math.cos(a) * r, 0, z.pos[2] + Math.sin(a) * r]; const k = navIdx(p[0], p[2]); if (k >= 0 && navOk[k]) zSpawn(pick(['Z01_Zombie', 'Z02_Woman', 'Z03_Worker']), p, true); } }, false, 14);
   }
   if (T.elite === 'brute' && d < 2.1 && z.atkCd <= 0) {
     const slam = Math.random() < 0.45, clip = slam ? 'Brute Attack Slam' : 'Brute Attack Punch';
-    return zAct(z, clip, zEv(clip, slam ? 'slam_contact' : 'punch_contact'), () => { pveSnd(slam ? 'brute_slam' : 'z_bite_impact', z.pos, 1, 30); zMelee(z, slam ? 2.8 : 2.3, slam ? 34 : 24, slam); if (slam) G.shake = Math.max(G.shake || 0, 0.6); }, true, 1.4);
+    return zAct(z, clip, zEv(clip, slam ? 'slam_contact' : 'punch_contact'), () => { zSnd(slam ? 'brute_slam' : 'z_bite_impact', z.pos, 1, 30); zMelee(z, slam ? 2.8 : 2.3, slam ? 34 : 24, slam); if (slam) G.shake = Math.max(G.shake || 0, 0.6); }, true, 1.4);
   }
   if (T.elite === 'chainsaw' && d < 2.5 && z.atkCd <= 0) {
     const lunge = d > 1.7, clip = lunge ? 'Chainsaw Attack Lunge' : 'Chainsaw Attack Swing';
-    pveSnd('chainsaw_swing', z.pos, 0.9, 25);
-    return zAct(z, clip, zEv(clip, lunge ? 'lunge_contact' : 'swing_contact'), () => { if (zMelee(z, lunge ? 2.6 : 2.1, lunge ? 50 : 40)) pveSnd('chainsaw_hit', z.pos, 1, 20); }, true, 1.2);
+    zSnd('chainsaw_swing', z.pos, 0.9, 25);
+    return zAct(z, clip, zEv(clip, lunge ? 'lunge_contact' : 'swing_contact'), () => { if (zMelee(z, lunge ? 2.6 : 2.1, lunge ? 50 : 40)) zSnd('chainsaw_hit', z.pos, 1, 20); }, true, 1.2);
   }
   // ---- normal zombies ----
   if (!T.elite && d < 1.35 && z.atkCd <= 0 && Math.abs(z.pos[1] - tgt.pos[1]) < 1.4) {
     const bite = Math.random() < 0.4, clip = bite ? 'Zombie Attack Bite' : 'Zombie Attack Swipe';
-    pveSnd('z_attack', z.pos, 0.8, 20);
-    return zAct(z, clip, zEv(clip, bite ? 'bite_contact' : 'swipe_contact'), () => { if (zMelee(z, 1.75, bite ? 14 : 10)) pveSnd('z_bite_impact', z.pos, 0.9, 15); }, true, 0.5);
+    zSnd('z_attack', z.pos, 0.8, 20);
+    return zAct(z, clip, zEv(clip, bite ? 'bite_contact' : 'swipe_contact'), () => { if (zMelee(z, 1.75, bite ? 14 : 10)) zSnd('z_bite_impact', z.pos, 0.9, 15); }, true, 0.5);
   }
   // ---- chase ----
   const stopAt = T.elite === 'caller' ? 6 : T.elite === 'spitter' ? 5 : 0.9;
@@ -3938,7 +3979,7 @@ function zMove(z, dt, sp) {
   z.rpos = z.pos;
 }
 function zSeparate() {
-  const L = ZM.zs, P = G.player;
+  const L = ZM.zs, locals = G.chars.filter((c) => c.alive && !c.remote);
   for (let i = 0; i < L.length; i++) {
     const a = L[i]; if (!a.alive) continue;
     for (let j = i + 1; j < L.length; j++) {
@@ -3946,49 +3987,55 @@ function zSeparate() {
       if (d2 < r * r && d2 > 1e-6) { const d = Math.sqrt(d2), push = (r - d) * 0.5; a.pos[0] -= dx / d * push; a.pos[2] -= dz / d * push; b.pos[0] += dx / d * push; b.pos[2] += dz / d * push; }
     }
     // zombies are solid for the player
-    if (P.alive) { const dx = P.pos[0] - a.pos[0], dz = P.pos[2] - a.pos[2], r = a.zType.r + 0.35, d2 = dx * dx + dz * dz; if (d2 < r * r && d2 > 1e-6 && Math.abs(P.pos[1] - a.pos[1]) < 1.5) { const d = Math.sqrt(d2); P.pos[0] += dx / d * (r - d); P.pos[2] += dz / d * (r - d); } }
+    for (const P of locals) { const dx = P.pos[0] - a.pos[0], dz = P.pos[2] - a.pos[2], r = a.zType.r + 0.35, d2 = dx * dx + dz * dz; if (d2 < r * r && d2 > 1e-6 && Math.abs(P.pos[1] - a.pos[1]) < 1.5) { const d = Math.sqrt(d2); P.pos[0] += dx / d * (r - d); P.pos[2] += dz / d * (r - d); } }
   }
 }
 function zLOS(z, c) { const e = [z.pos[0], z.pos[1] + 1.5, z.pos[2]], t = [c.pos[0], c.pos[1] + 1.4, c.pos[2]], d = v3sub(t, e), L = Math.hypot(d[0], d[1], d[2]); if (L < 0.1) return true; const R = rayMap(e[0], e[1], e[2], d[0] / L, d[1] / L, d[2] / L, L); return !R; }
 // melee hit: player in front and in reach -> damage; returns true if it landed
 function zMelee(z, reach, dmg, area) {
-  const P = G.player; if (!P.alive) return false;
-  const dx = P.pos[0] - z.pos[0], dz = P.pos[2] - z.pos[2], d = Math.hypot(dx, dz); if (d > reach || Math.abs(P.pos[1] - z.pos[1]) > 1.6) return false;
-  const f = [-Math.sin(z.yaw), -Math.cos(z.yaw)]; if (!area && (dx * f[0] + dz * f[1]) / (d || 1) < 0.25) return false;
-  zHurt(P, dmg, z.pos); return true;
+  const f = [-Math.sin(z.yaw), -Math.cos(z.yaw)]; let hit = false;
+  for (const P of zAlive()) {
+    const dx = P.pos[0] - z.pos[0], dz = P.pos[2] - z.pos[2], d = Math.hypot(dx, dz); if (d > reach || Math.abs(P.pos[1] - z.pos[1]) > 1.6) continue;
+    if (!area && (dx * f[0] + dz * f[1]) / (d || 1) < 0.25) continue;
+    zHurt(P, dmg, z.pos); hit = true; if (!area) break;
+  }
+  return hit;
 }
 function zHurt(P, dmg, from) {
   if (!P.alive || ZM.done) return;
   let d = dmg; if (P.armor > 0) { const a = Math.min(P.armor, d * 0.5); P.armor = Math.round(P.armor - a); d -= a * 0.8; }
   d = Math.max(1, Math.round(d)); P.hp = Math.max(0, P.hp - d); P.lastHurt = G.time; P.flinch = 1; P.punchP += 2;
-  uiHurt(P, [from[0], from[1] + 1.4, from[2]], d); pveSnd('player_hurt_zombie', null, 0.8);
-  if (P.hp <= 0) { P.alive = false; P.deadT = G.time; P.deathYaw = P.yaw; P.killer = null; onPlayerDeath(P); zEnd(false, 'Kamu tewas'); }
+  if (P === G.player) uiHurt(P, [from[0], from[1] + 1.4, from[2]], d); zSndTo(P, 'player_hurt_zombie', 0.8);
+  if (P.hp <= 0) {
+    P.alive = false; P.deadT = G.time; P.deathYaw = P.yaw; P.killer = null; P.deaths++; P.zCarry = false; zNet(['zdie', P.id]);
+    if (P === G.player) onPlayerDeath(P);
+    if (zAlive().length) zMsg('', P.name + ' tumbang — hidup lagi saat jeda belanja', 'bad', 2.5);
+  }
 }
 // ---------- Spitter projectiles & acid puddles ----------
 function zSpit(z, c) {
   const so = z._sockL && z._root ? m4pt(z._root, z._sockL.p) : null, mouth = z._headL && z._root ? m4pt(z._root, z._headL) : [z.pos[0], z.pos[1] + 1.6, z.pos[2]];
   const o = so || mouth, t = [c.pos[0], c.pos[1] + 1.1, c.pos[2]], d = v3sub(t, o), L = Math.hypot(d[0], d[2]), tt = L / 13;
-  ZM.spits.push({ p: o.slice(), v: [d[0] / tt, (d[1] + 0.5 * 12 * tt * tt) / tt, d[2] / tt], t: 0 }); pveSnd('spit_fire', o, 1, 30);
+  ZM.spits.push({ p: o.slice(), v: [d[0] / tt, (d[1] + 0.5 * 12 * tt * tt) / tt, d[2] / tt], t: 0 }); zSnd('spit_fire', o, 1, 30);
 }
 function zSpitsTick(dt) {
-  const P = G.player;
   for (let i = ZM.spits.length - 1; i >= 0; i--) {
     const s = ZM.spits[i]; s.t += dt; s.v[1] -= 12 * dt; const np = v3add(s.p, v3s(s.v, dt));
     if (Math.random() < 0.7) part({ p: s.p.slice(), v: [rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)], grav: 2, drag: 2, t: 0, max: 0.45, s0: 0.18, s1: 0.05, col: [0.55, 0.95, 0.25, 0.9], rot: 0, vr: 0, tile: ATL.SMOKE , add: true });
     let hit = null;
-    if (P.alive && dist3(np, [P.pos[0], P.pos[1] + 1, P.pos[2]]) < 0.75) hit = 'p';
+    const P = zAlive().find((c) => dist3(np, [c.pos[0], c.pos[1] + 1, c.pos[2]]) < 0.75); if (P) hit = 'p';
     else { const fy = floorAt(np[0], np[2]); if (np[1] <= fy + 0.05 || rayMap(s.p[0], s.p[1], s.p[2], s.v[0], s.v[1], s.v[2], 1) && s.t > 0.1) hit = 'g'; }
     s.p = np;
     if (hit || s.t > 3) {
-      ZM.spits.splice(i, 1); pveSnd('spit_impact', s.p, 1, 25);
-      if (hit === 'p') { zHurt(P, 16, s.p); show('#zacid', true); clearTimeout(ZM.acidT); ZM.acidT = setTimeout(() => show('#zacid', false), 1200); }
+      ZM.spits.splice(i, 1); zSnd('spit_impact', s.p, 1, 25);
+      if (hit === 'p') { zHurt(P, 16, s.p); if (P === G.player) zAcidFlash(); else zNet(['zacid', P.id]); }
       const y = floorAt(s.p[0], s.p[2]); ZM.puddles.push({ p: [s.p[0], y + 0.03, s.p[2]], t: 0, tick: 0 });
       for (let k = 0; k < 8; k++) part({ p: [s.p[0], y + 0.1, s.p[2]], v: [rand(-1.5, 1.5), rand(0.5, 2), rand(-1.5, 1.5)], grav: 6, drag: 1, t: 0, max: 0.6, s0: 0.2, s1: 0.4, col: [0.5, 0.9, 0.2, 0.8], rot: 0, vr: 0, tile: ATL.SMOKE, add: false });
     }
   }
   for (let i = ZM.puddles.length - 1; i >= 0; i--) {
     const q = ZM.puddles[i]; q.t += dt; if (q.t > 4) { ZM.puddles.splice(i, 1); continue; }
-    q.tick -= dt; if (q.tick <= 0) { q.tick = 0.5; if (P.alive && distXZ(P.pos, q.p) < 1.2 && Math.abs(P.pos[1] - q.p[1]) < 0.6) zHurt(P, 3, q.p); }
+    q.tick -= dt; if (q.tick <= 0) { q.tick = 0.5; for (const P of zAlive()) if (distXZ(P.pos, q.p) < 1.2 && Math.abs(P.pos[1] - q.p[1]) < 0.6) zHurt(P, 3, q.p); }
   }
 }
 // ---------- damage to zombies ----------
@@ -4008,13 +4055,13 @@ function rayZombies(o, d, maxT) {
   }
   return bz ? { z: bz, head, t: best, p: [o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best] } : null;
 }
-function zDamage(z, wid, head, from, mult = 1) {
+function zDamage(z, wid, head, from, mult = 1, by = null) {
   if (!z.alive) return; const T = z.zType;
   let dmg = (Z_DMG[wid] || 25) * mult;
   if (head) { if (!T.elite) dmg = 9999; else dmg *= 3; }
   z.hp -= dmg; z.zFlash = 0.12;
-  if (z.hp <= 0) { zKill(z, from, head); return; }
-  pveSnd(T.elite ? 'z_hit' : 'z_hit', z.pos, 0.6, 18);
+  if (z.hp <= 0) { zKill(z, from, head, false, by); return; }
+  zSnd(T.elite ? 'z_hit' : 'z_hit', z.pos, 0.6, 18);
   // hit reaction (not while attacking / spawning)
   if (z.state === 'chase' || z.state === 'hit') {
     if (T.elite) { if ((wid === 'runduk' || wid === 'he') && T.elite === 'brute') { z.state = 'hit'; z.stateT = 0; zPlay(z, 'Brute Stagger', false); z.stateEnd = 1.3; } else if (Math.random() < 0.25) { z.state = 'hit'; z.stateT = 0; zPlay(z, T.hit, false); z.stateEnd = 0.45; } }
@@ -4025,19 +4072,19 @@ function zDamage(z, wid, head, from, mult = 1) {
     }
   }
 }
-function zKill(z, from, head, gas) {
+function zKill(z, from, head, gas, by) {
   if (!z.alive) return; const T = z.zType; z.alive = false; z.deadT = G.time; z.state = 'dead'; z.vel = [0, 0, 0];
   let clip = T.death;
   if (!T.elite) { if (head) clip = 'Zombie Death Headshot'; else { const fx = from ? from[0] - z.pos[0] : 0, fz = from ? from[2] - z.pos[2] : 0, front = (fx * -Math.sin(z.yaw) + fz * -Math.cos(z.yaw)) > 0; clip = front ? 'Zombie Death Back' : 'Zombie Death Forward'; } }
   zPlay(z, clip, false);
-  pveSnd(T.elite === 'brute' ? 'brute_death' : T.elite === 'spitter' ? 'spitter_death' : T.elite === 'caller' ? 'caller_death' : T.elite === 'chainsaw' ? 'chainsaw_death' : 'z_death', z.pos, 0.9, 30);
-  if (!gas) { ZM.kills++; const P = G.player; P.money = Math.min(16000, P.money + (T.elite ? T.money : head ? 75 : 50)); }
+  zSnd(T.elite === 'brute' ? 'brute_death' : T.elite === 'spitter' ? 'spitter_death' : T.elite === 'caller' ? 'caller_death' : T.elite === 'chainsaw' ? 'chainsaw_death' : 'z_death', z.pos, 0.9, 30);
+  if (!gas) { ZM.kills++; if (by) { by.kills++; by.money = Math.min(16000, by.money + (T.elite ? T.money : head ? 75 : 50)); } }
   if (z.loop) setTimeout(() => { if (z.loop) { z.loop.stop(); z.loop = null; } }, 600);
 }
 // bullets: called from fireRay; returns true if a zombie was hit before the wall / other targets
 function zBullet(c, w, eye, dir, maxT) {
   const H = rayZombies(eye, dir, maxT); if (!H) return null;
-  zDamage(H.z, w.id, H.head, eye); fxBlood(H.p, dir, H.head); AU.flesh(H.p, H.head, false, c === G.player);
+  zDamage(H.z, w.id, H.head, eye, 1, c); fxBlood(H.p, dir, H.head); AU.flesh(H.p, H.head, false, c === G.player);
   return H;
 }
 function zKnife(c, heavy, eye, f, range) {
@@ -4047,11 +4094,117 @@ function zKnife(c, heavy, eye, f, range) {
     if (d > range + z.zType.r + 0.3) continue; if ((dx * f[0] + dy * f[1] + dz * f[2]) / d < 0.65) continue; if (d < bd) { bd = d; best = z; }
   }
   if (!best) return false;
-  zDamage(best, 'knife', false, eye, heavy ? 2 : 1); AU.knife(c.pos, 'flesh', true); fxBlood([best.pos[0], best.pos[1] + 1.2, best.pos[2]], f); return true;
+  zDamage(best, 'knife', false, eye, heavy ? 2 : 1, c); AU.knife(c.pos, 'flesh', true); fxBlood([best.pos[0], best.pos[1] + 1.2, best.pos[2]], f); return true;
 }
-function zExplosion(p, r, dmg) {
+function zExplosion(p, r, dmg, by) {
   if (!ZM.on) return;
-  for (const z of ZM.zs) { if (!z.alive) continue; const d = dist3(p, [z.pos[0], z.pos[1] + 1, z.pos[2]]); if (d < r) zDamage(z, 'he', false, p, (dmg * (1 - d / r)) / 25); }
+  for (const z of ZM.zs) { if (!z.alive) continue; const d = dist3(p, [z.pos[0], z.pos[1] + 1, z.pos[2]]); if (d < r) zDamage(z, 'he', false, p, (dmg * (1 - d / r)) / 25, by); }
+}
+function zAcidFlash() { show('#zacid', true); clearTimeout(ZM.acidT); ZM.acidT = setTimeout(() => show('#zacid', false), 1200); }
+
+// ===== Zombie co-op over the network =====
+// The host runs everything (zombies, crate, packs, gas, helicopter). Friends get a compact zombie block in every
+// snapshot plus events for sounds, radio and messages, and draw/animate the zombies themselves between snapshots.
+const Z_TYPE_IDS = Object.keys(Z_TYPES);
+let Z_CLIP_IDS = null;
+const zClipIds = () => Z_CLIP_IDS || (Z_CLIP_IDS = Object.keys(CLIPS));
+const zr2 = (v) => Math.round(v * 100) / 100;
+function zSnap() {
+  const C = zClipIds(), O = ZM.obj, S = ZM.supply;
+  return {
+    ph: ZM.phase, t: zr2(ZM.t), r: ZM.round, k: ZM.kills, ex: ZM.extract || '', hw: ZM.heliWait ? 1 : 0, dn: ZM.done || '',
+    o: O && O.p ? [zr2(O.p[0]), zr2(O.p[1]), zr2(O.p[2]), O.state, O.carrier ? O.carrier.id : -1, O.name, zr2(O.rot)] : 0,
+    pk: ZM.packs.map((k) => [zr2(k.p[0]), zr2(k.p[1]), zr2(k.p[2]), zr2(k.rot), k.kind === 'weapon' ? 1 : 0, k.opened ? 1 : 0, zr2(k.openT)]),
+    su: S ? [zr2(S.p[0]), zr2(S.p[1]), zr2(S.p[2]), S.landed ? 1 : 0, S.opened ? 1 : 0, zr2(S.openT), zr2(S.rot)] : 0,
+    cn: ZM.cans.map((c) => [zr2(c.p[0]), zr2(c.p[1]), zr2(c.p[2]), zr2(c.rot)]),
+    sp: ZM.spits.map((q) => [zr2(q.p[0]), zr2(q.p[1]), zr2(q.p[2])]), pu: ZM.puddles.map((q) => [zr2(q.p[0]), zr2(q.p[1]), zr2(q.p[2])]),
+    zs: ZM.zs.map((z) => [z.id, Z_TYPE_IDS.indexOf(z.zModel), zr2(z.pos[0]), zr2(z.pos[1]), zr2(z.pos[2]), zr2(z.yaw), C.indexOf(z.zClip), zr2(z.zT || 0),
+      (z.alive ? 1 : 0) | (z.zLoop ? 2 : 0) | ((z.zFlash || 0) > 0 ? 4 : 0) | (z.zTex ? 8 : 0), zr2(z.vel ? Math.hypot(z.vel[0], z.vel[2]) : 0)]),
+  };
+}
+// ----- friend side -----
+function zClientStart() {
+  Object.assign(ZM, { on: true, client: true, round: 0, phase: 'buy', t: Z_BUY_T, kills: 0, zs: [], packs: [], spits: [], puddles: [], cans: [], extract: null, supply: null, done: null, subT: 0, obj: null, heliWait: false });
+  G.zombies = ZM.zs; G.zmode = true; ZM.portal = zPortal(); ZM.portals = zPortals();
+  zHudOn(); pveWarmAudio(); zLoops(true);
+}
+function zApply(Z) {
+  if (!Z || !ZM.on) return;
+  const me = G.player, prevPh = ZM.phase;
+  ZM.phase = Z.ph; ZM.t = Z.t; ZM.round = Z.r; ZM.kills = Z.k; ZM.extract = Z.ex || null; ZM.heliWait = !!Z.hw; ZM.done = Z.dn || null;
+  if (Z.o) {
+    const O = ZM.obj && ZM.obj.name === Z.o[5] ? ZM.obj : (ZM.obj = { rot: Z.o[6], name: Z.o[5] });
+    O.p = [Z.o[0], Z.o[1], Z.o[2]]; O.state = Z.o[3]; O.carrier = G.byId[Z.o[4]] || null; O.rot = Z.o[6];
+  } else ZM.obj = null;
+  if (me) me.zCarry = !!(ZM.obj && ZM.obj.state === 'carried' && ZM.obj.carrier === me);
+  ZM.packs = Z.pk.map((k) => ({ p: [k[0], k[1], k[2]], rot: k[3], kind: k[4] ? 'weapon' : 'money', opened: !!k[5], openT: k[6] }));
+  ZM.supply = Z.su ? { p: [Z.su[0], Z.su[1], Z.su[2]], landed: !!Z.su[3], opened: !!Z.su[4], openT: Z.su[5], rot: Z.su[6] } : null;
+  ZM.cans = Z.cn.map((c) => ({ p: [c[0], c[1], c[2]], rot: c[3] }));
+  ZM.spits = Z.sp.map((q) => ({ p: q })); ZM.puddles = Z.pu.map((q) => ({ p: q }));
+  // zombies: create the new ones, steer the rest toward the host's position, drop the gone ones
+  const C = zClipIds(), seen = new Set();
+  const byId = ZM.byId || (ZM.byId = new Map());
+  for (const a of Z.zs) {
+    seen.add(a[0]); let z = byId.get(a[0]);
+    const type = Z_TYPE_IDS[a[1]];
+    if (!z) {
+      z = new Char(type, 'T', true); CHAR_ID--; z.id = a[0]; z.zModel = type; z.zType = Z_TYPES[type]; z.vel = [0, 0, 0];
+      z.pos = [a[2], a[3], a[4]]; z.rpos = z.pos; z.yaw = a[5]; z.alive = true; z.zFlashTint = [1.8, 0.6, 0.55];
+      const h = (a[0] * 2654435761) >>> 0; z._tint = z.zType.elite ? [1, 1, 1] : [0.85 + (h % 21) / 100, 0.85 + ((h >> 5) % 16) / 100, 0.85 + ((h >> 9) % 16) / 100];
+      const M = PVE.models[type]; if (M && M.stained && (a[8] & 8)) z.zTex = M.stained;
+      byId.set(a[0], z); ZM.zs.push(z);
+    }
+    z.tgtP = [a[2], a[3], a[4]]; z.yawT = a[5]; z.spd = a[9];
+    const alive = !!(a[8] & 1); if (z.alive && !alive) z.deadT = G.time; z.alive = alive;
+    if (a[8] & 4) z.zFlash = 0.12;
+    const clip = C[a[6]];
+    if (clip && clip !== z.zClip) { zPlay(z, clip, !!(a[8] & 2), true); z.zT = a[7]; }
+    else if (Math.abs((z.zT || 0) - a[7]) > 0.35) z.zT = a[7];
+    if (z.zType.elite === 'chainsaw' && z.alive && !z.loop) z.loop = pveLoop('chainsaw_idle', 0);
+  }
+  for (let i = ZM.zs.length - 1; i >= 0; i--) { const z = ZM.zs[i]; if (!seen.has(z.id)) { if (z.loop) z.loop.stop(); byId.delete(z.id); ZM.zs.splice(i, 1); } }
+  if (prevPh !== ZM.phase && ZM.phase === 'buy') show('#zshop', false);
+}
+function zClientTick(dt) {
+  if (!ZM.on || !ZM.client) return;
+  const me = G.player, k = 1 - Math.exp(-dt * 12);
+  ZM.subT -= dt; if (ZM.subT <= 0) $('#zsub').textContent = '';
+  for (const z of ZM.zs) {
+    z.zT = (z.zT || 0) + dt; z.zFlash = Math.max(0, (z.zFlash || 0) - dt);
+    if (z.tgtP) {
+      if (dist3(z.pos, z.tgtP) > 3) z.pos = z.tgtP.slice(); else for (let i = 0; i < 3; i++) z.pos[i] += (z.tgtP[i] - z.pos[i]) * k;
+      if (z.alive && z.spd > 0.05) { const f = [-Math.sin(z.yaw), -Math.cos(z.yaw)]; z.tgtP[0] += f[0] * z.spd * dt * 0.5; z.tgtP[2] += f[1] * z.spd * dt * 0.5; }
+    }
+    if (z.yawT !== undefined) z.yaw = lerpAng(z.yaw, z.yawT, Math.min(1, k * 1.5));
+    if (z.loop) { const d = dist3(z.pos, AU.lp); z.loop.set(z.alive ? clamp(1 - d / 28, 0, 1) * 0.55 : 0); if (!z.alive) { z.loop.stop(); z.loop = null; } }
+    // zombies are solid for us too
+    if (z.alive && me && me.alive) { const dx = me.pos[0] - z.pos[0], dz = me.pos[2] - z.pos[2], r = z.zType.r + 0.35, d2 = dx * dx + dz * dz; if (d2 < r * r && d2 > 1e-6 && Math.abs(me.pos[1] - z.pos[1]) < 1.5) { const d = Math.sqrt(d2); me.pos[0] += dx / d * (r - d); me.pos[2] += dz / d * (r - d); } }
+  }
+  for (const q of ZM.spits) if (Math.random() < 0.8) part({ p: q.p.slice(), v: [rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)], grav: 2, drag: 2, t: 0, max: 0.45, s0: 0.18, s1: 0.05, col: [0.55, 0.95, 0.25, 0.9], rot: 0, vr: 0, tile: ATL.SMOKE, add: true });
+  if (me) {
+    zLoop('amb', 'amb_night_desert', 0.35); zLoop('portal', 'amb_portal', clamp(1 - dist3(me.pos, zNearestPortal(me.pos)) / 22, 0, 1) * 0.6);
+    zLoop('heart', 'heartbeat_low', me.alive && me.hp < 35 ? 0.55 : 0);
+    if (ZM.phase === 'extract') zLoop('heli', 'heli_loop', clamp(1 - ZM.t / Z_EXTRACT_T, 0.2, 1) * 0.7);
+  }
+}
+// events the host sends for the zombie mode; returns true when handled
+function zNetEvent(e) {
+  const me = G.player;
+  switch (e[0]) {
+    case 'zm': uiMsg(e[1], e[2], e[3], e[4]); return true;
+    case 'zmp': if (me && e[1] === me.id) uiMsg(e[2], e[3], e[4], e[5]); return true;
+    case 'ps': pveSnd(e[1], e[2], e[3], e[4] || undefined); return true;
+    case 'psp': if (me && e[1] === me.id) pveSnd(e[2], null, e[3]); return true;
+    case 'zs': AU.radio && AU.radio(); $('#zsub').textContent = '📻 ' + e[1]; ZM.subT = e[2] || 5; return true;
+    case 'zr': AU.radio && AU.radio(); pveSnd(e[1], null, 0.9); if (PVE.sub[e[1]]) { $('#zsub').textContent = '📻 ' + PVE.sub[e[1]]; ZM.subT = 4.5; } return true;
+    case 'zgas': show('#zgas', true); setTimeout(() => show('#zgas', false), 3200);
+      for (const c of ZM.cans) for (let i = 0; i < 6; i++) part({ p: [c.p[0] + rand(-1, 1), c.p[1] + 0.5, c.p[2] + rand(-1, 1)], v: [rand(-2, 2), rand(0.5, 2), rand(-2, 2)], grav: -0.2, drag: 1.2, t: 0, max: rand(2.2, 3.4), s0: 1.2, s1: 6, col: [0.45, 0.8, 0.3, 0.6], rot: rand(0, 6), vr: 0, tile: ATL.SMOKE, add: false });
+      return true;
+    case 'zacid': if (me && e[1] === me.id) zAcidFlash(); return true;
+    case 'zdie': { const c = G.byId[e[1]]; if (c) { c.alive = false; c.deadT = G.time; c.deathYaw = c.yaw; if (c === me) { c.eye(c.deathEye); onPlayerDeath(c); } } return true; }
+    case 'zend': setTimeout(() => zEndScreen(!!e[1], e[2]), e[1] ? 2500 : 1800); return true;
+  }
+  return false;
 }
 
 // ===== Bot AI =====
@@ -5416,9 +5569,9 @@ function zombiePose(c, M) {
 function zPlay(c, name, loop, force) { if (c.zClip === name && !force) return; c.zPrev = c.zClip; c.zPrevT = c.zT || 0; c.zPrevLoop = c.zLoop; c.zClip = name; c.zLoop = !!loop; c.zT = 0; }
 
 // ===== First-person arms from the character's own rigged mesh (replaces the box arms) =====
-// Right hand: on guns, palm on the grip (vmGripHand); knife / grenade: a fist at the Grip point. Left hand: palm on the point the
+// Right hand: pinned to the weapon exactly as in third person (WeaponSocket). Left hand: palm on the point the
 // viewmodel code asks for (Support, reload path, pin, bomb). Shoulders sit just below/behind the camera, two-bone IK
-// solves the elbows. On guns the right hand's fingers close on the grip (vmGripHand); otherwise they keep the idle clip's pose. Every other bone is collapsed out of sight.
+// solves the elbows, fingers keep the idle clip's grip. Every other bone is collapsed out of sight.
 const FP_TINT = [1, 1, 1];
 const VMA = { on: false, hL: null, sup: null, G0: [0, 0, 0], skin: null, sway: [0, 0] };
 const VMA_S = { R: [0.34, -0.42, 0.02], L: [-0.27, -0.42, 0.02] }, VMA_HIDE = [-0.32, -0.8, 0.0];
@@ -5452,12 +5605,6 @@ function vmBase(M, kind, wid) {
     // support thumb lies along the handguard / over the shooting hand instead of sticking up
     const th = vmFist(M, kind === 'pistol' ? -1.2 : -0.9, 'Left'); res.lthumb = {};
     for (const k of [1, 2, 3]) { const b = I['LeftThumb' + k]; if (th[b]) res.lthumb[b] = th[b]; }
-    // shooting hand: palm on this gun's grip, fingers closed on it, index on the trigger
-    const gh = vmGripHand(M, wid); res.hq = gh.hq; res.hp = gh.hp; res.rf = gh.rf;
-    // support hand: fingers on the handguard (rifles) and the thumb along the gun's left side; needs the weapon model's Support point
-    const wm = wpnModel(wid);
-    if (wm) { const sh = vmSupportHand(M, wid, kind, res.lq, v3add(wpnPt(wm, 'Support', [0, 0.03, -0.24]), w.cls === 'pistol' ? [-0.014, -0.022, 0.0] : [-0.004, -0.034, 0.0]), gh.thumb, res.L); res.lthumb = Object.assign({}, res.lthumb, sh.rot); }
-    else if (!wm) res.later = true;
   }
   if (w && (w.type === 'knife' || w.type === 'nade')) {
     res.rq = vmHandFrame(M, 'Right', VMA_RF[w.type]); res.fist = vmFist(M, w.type === 'knife' ? 1 : 0.7);
@@ -5465,8 +5612,7 @@ function vmBase(M, kind, wid) {
     if (w.type === 'knife') { res.lqKnife = vmHandFrame(M, 'Left', [[0.2, 0.5, -0.85], [0.1, 0.9, 0.35]]); res.fistL = vmFist(M, 0.38, 'Left'); }
     res.fistOff = v3add(v3s(v3sub(P0[I.RightMiddle1], P0[I.RightHand]), 0.8), [0, -0.032, 0]);
   }
-  if (!res.later) M._vmb[key] = res; // solved again once the weapon model has loaded
-  return res;
+  return (M._vmb[key] = res);
 }
 // rotation for a bone whose rest vector `rest` must point along `dir`, keeping the twist of `ideal`
 // rotation that takes the rest hand (fingers f0, index-side s0) to fingers f1 / index-side s1
@@ -5494,156 +5640,6 @@ function vmHandFrame(M, side, fs) {
   return m4q(m);
 }
 function vmAlign(ideal, rest, dir) { return qMul(qFromTo(qRot(ideal, rest), dir), ideal); }
-// Right hand on a gun grip (first person). Each gun's grip is a rounded box in weapon space (origin = Grip):
-// axis from the top centre a to the bottom centre b, half width hw, half depth hd, and the trigger face.
-// The palm is laid on the grip's right side, the thumb wraps round to the left side and lies along it, pointing forward, the index finger rests on the trigger and
-// the other fingers curl until they touch the grip. Solved once per model and gun, then cached by vmBase.
-// hg: the handguard / pump under the support hand [x half width, y low, y high]
-// top: the frame / receiver above the grip as a box [x half width, y low, y high, z front, z back]; the thumb must stay outside it
-const VM_HOLD = {
-  def: { a: [0, 0.03, -0.006], b: [0, -0.05, 0.014], hw: 0.016, hd: 0.019, trig: [0, 0.022, -0.046], top: [0.0165, 0.03, 0.07, -0.2, 0.04] },
-  smg: { a: [0, 0.03, -0.006], b: [0, -0.05, 0.014], hw: 0.016, hd: 0.019, trig: [0, 0.022, -0.046], top: [0.019, 0.03, 0.07, -0.2, 0.045], hg: [0.022, 0.029, 0.08] },
-  serbuK: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046], top: [0.021, 0.028, 0.075, -0.3, 0.05], hg: [0.023, 0.034, 0.072] },
-  serbuM: { a: [0, 0.028, -0.006], b: [0, -0.05, 0.014], hw: 0.018, hd: 0.019, trig: [0, 0.012, -0.046], top: [0.021, 0.028, 0.075, -0.3, 0.05], hg: [0.022, 0.036, 0.08] },
-  pompa: { a: [0, 0.03, 0.0], b: [0, -0.03, 0.03], hw: 0.02, hd: 0.018, trig: [0, 0.01, -0.082], top: [0.022, 0.03, 0.075, -0.3, 0.0], hg: [0.022, 0.015, 0.05] },
-  runduk: { a: [0, 0.03, -0.035], b: [0, -0.045, -0.018], hw: 0.02, hd: 0.018, trig: [0, 0.012, -0.085], top: [0.023, 0.03, 0.06, -0.3, -0.03], hg: [0.024, 0.02, 0.072] },
-};
-const VM_HOLD_K = { tp: 0.38, back: 0.004, palm: 0.022, inward: -0.3, r: 0.0095, thHug: 30, thTg: 1 };
-function vmGripFrame(g) {
-  const u = v3n(v3sub(g.a, g.b)), wd = v3n(v3cross([1, 0, 0], u)), c = v3s(v3add(g.a, g.b), 0.5);
-  return { u, wd, c, hl: Math.hypot(g.a[0] - g.b[0], g.a[1] - g.b[1], g.a[2] - g.b[2]) / 2 };
-}
-// signed distance from p to the grip's rounded box
-function vmGripSd(g, F, p) {
-  const d = v3sub(p, F.c), rr = 0.008, q = [Math.abs(d[0]) - (g.hw - rr), Math.abs(v3dot(d, F.u)) - F.hl, Math.abs(v3dot(d, F.wd)) - (g.hd - rr)];
-  return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0) - rr;
-}
-// coarse grid over the ranges, then two finer passes around the best point
-function vmSearch(R, f) {
-  let best = null, be = Infinity;
-  const grid = (lo, hi, n) => { const out = []; for (let i = 0; i <= n; i++) out.push(lo + (hi - lo) * i / n); return out; };
-  const scan = (G) => { for (const a of G[0]) for (const b of G[1]) for (const c of G[2]) { const e = f([a, b, c]); if (e < be) { be = e; best = [a, b, c]; } } };
-  scan(R.map(([lo, hi]) => grid(lo, hi, Math.max(2, Math.round((hi - lo) / 0.2)))));
-  for (const h of [0.1, 0.05]) scan(best.map((v, i) => grid(Math.max(R[i][0], v - h), Math.min(R[i][1], v + h), 2)));
-  return best;
-}
-function vmGripHand(M, wid) {
-  const g = VM_HOLD[wid] || VM_HOLD.def, F = vmGripFrame(g), K = VM_HOLD_K, P0 = M.P0, I = M.idx, hb = I.RightHand;
-  const fwd = v3s(F.wd, -1), hq = vmHandFrame(M, 'Right', [v3add(fwd, [-K.inward, 0, 0]), F.u]);
-  const cp = v3add(v3s(v3sub(P0[I.RightMiddle1], P0[hb]), 0.5), [0, -K.palm, 0]);
-  const T = v3add(v3add(v3add(g.a, v3s(v3sub(g.b, g.a), K.tp)), [g.hw, 0, 0]), v3s(F.wd, K.back));
-  const hp = v3sub(T, qRot(hq, cp));
-  // forward kinematics of one finger from the placed hand: joint positions, rotations, sample points along it
-  const chain = (f, loc) => {
-    let pp = hp, pq = hq, pb = hb; const pts = [], J = [];
-    for (let k = 1; k <= 3; k++) {
-      const b = I['Right' + f + k], p = v3add(pp, qRot(pq, v3sub(P0[b], P0[pb]))), q = qMul(pq, loc[k - 1]);
-      J.push({ p, q }); pp = p; pq = q; pb = b;
-    }
-    const tipL = f === 'Little' ? 0.017 : f === 'Thumb' ? 0.026 : 0.023, d3 = v3n(v3sub(P0[I['Right' + f + 3]], P0[I['Right' + f + 2]]));
-    const tip = v3add(J[2].p, qRot(J[2].q, v3s(d3, tipL)));
-    const ends = [J[0].p, J[1].p, J[2].p, tip];
-    for (let s = 0; s < 3; s++) for (const t of [0.5, 1]) pts.push({ s, p: v3add(v3lerp(ends[s], ends[s + 1], t), qRot(J[s].q, [0, -0.004, 0])) });
-    return { J, tip, pts };
-  };
-  const axes = (f, palmN) => [1, 2, 3].map((k) => {
-    const b = I['Right' + f + k], nx = I['Right' + f + Math.min(k + 1, 3)];
-    const dir = k < 3 ? v3n(v3sub(P0[nx], P0[b])) : v3n(v3sub(P0[b], P0[I['Right' + f + 2]]));
-    return v3n(v3cross(dir, palmN));
-  });
-  const rf = {}, set = (f, loc) => { for (let k = 1; k <= 3; k++) rf[I['Right' + f + k]] = loc[k - 1]; };
-  const pen = (pts) => { let s = 0; for (const x of pts) { const d = vmGripSd(g, F, x.p) - K.r; if (d < 0) s += d * d; } return s; };
-  // middle, ring, little: bend all joints together; once a segment touches the grip it stops and the joints past it keep bending
-  for (const f of ['Middle', 'Ring', 'Little']) {
-    const ax = axes(f, [0, -1, 0]), ang = [0, 0, 0], rat = [1, 1.15, 0.85], mx = [1.65, 1.85, 1.4];
-    const loc = () => ang.map((a, k) => qAx(ax[k][0], ax[k][1], ax[k][2], a));
-    let from = 0;
-    for (let it = 0; it < 80 && from < 3; it++) {
-      const prev = ang.slice(); let moved = false;
-      for (let k = from; k < 3; k++) { const a = Math.min(mx[k], ang[k] + 0.04 * rat[k]); if (a !== ang[k]) moved = true; ang[k] = a; }
-      if (!moved) break;
-      const hit = chain(f, loc()).pts.find((x) => x.s >= from && vmGripSd(g, F, x.p) < K.r);
-      if (hit) { for (let k = from; k < 3; k++) ang[k] = prev[k]; from = hit.s + 1; }
-    }
-    set(f, loc());
-  }
-  // index finger: pad on the trigger face (curl at the knuckle, curl of the last two joints, sideways swing)
-  {
-    const ax = axes('Index', [0, -1, 0]), sw = [0, -1, 0], tg = v3add(g.trig, [0.004, -0.004, -0.007]);
-    const mk = ([a1, a2, s]) => [qMul(qAx(sw[0], sw[1], sw[2], s), qAx(ax[0][0], ax[0][1], ax[0][2], a1)), qAx(ax[1][0], ax[1][1], ax[1][2], a2), qAx(ax[2][0], ax[2][1], ax[2][2], a2 * 0.6)];
-    const best = vmSearch([[0, 1.6], [0, 1.6], [-0.5, 0.5]], (x) => {
-      const C = chain('Index', mk(x)), pad = v3add(v3lerp(C.J[2].p, C.tip, 0.45), qRot(C.J[2].q, [0, -0.007, 0])), d = v3sub(pad, tg);
-      return v3dot(d, d) + 4 * pen(C.pts.filter((p) => p.s === 0));
-    });
-    set('Index', mk(best));
-  }
-  // thumb: round the back of the grip, then lie flat along the frame's left side pointing forward (not out to the side)
-  {
-    const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.RightMiddle1], P0[hb])), xs = -(g.hw + K.r);
-    const tb = g.top || VM_HOLD.def.top, xt = -(tb[0] + K.r);
-    const tsd = (p) => { const q = [Math.abs(p[0]) - tb[0], Math.max(tb[1] - p[1], p[1] - tb[2]), Math.max(tb[3] - p[2], p[2] - tb[4])]; return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0); };
-    const tpen = (pts) => { let s = 0; for (const x of pts) { const d = tsd(x.p) - K.r; if (d < 0) s += d * d; } return s; };
-    const tg = v3add([Math.min(xs, xt), g.a[1] - 0.004, g.a[2]], v3s(fwd, 0.03));
-    const mk = ([o, a1, a2]) => [qMul(qAx(op[0], op[1], op[2], o), qAx(ax[0][0], ax[0][1], ax[0][2], a1)), qAx(ax[1][0], ax[1][1], ax[1][2], a2), qAx(ax[2][0], ax[2][1], ax[2][2], a2 * 0.8)];
-    const best = vmSearch([[-1.4, 1.4], [-0.6, 1.4], [-0.3, 1.4]], (x) => {
-      const C = chain('Thumb', mk(x)), dir = v3n(v3sub(C.tip, C.J[2].p)), xl = Math.min(xs, xt);
-      let hug = 0, up = 0, left = 0; for (const q of C.pts) if (q.s > 0) { const e = Math.min(vmGripSd(g, F, q.p), tsd(q.p)) - K.r - 0.002, h = q.p[1] - (tb[2] - 0.015); if (e > 0) hug += e * e; if (h > 0) up += h * h; if (q.s === 2) { const l = q.p[0] - xl - 0.004; if (l > 0) left += l * l; } }
-      const ex = Math.max(0, C.tip[0] - xl - 0.004), d = v3sub(C.tip, tg);
-      return K.thHug * hug + 4 * ex * ex + K.thTg * v3dot(d, d) + 4 * pen(C.pts) + 4 * tpen(C.pts) + 20 * up + 20 * left + 0.001 * dir[0] * dir[0] + 0.0005 * (1 - v3dot(dir, fwd));
-    });
-    set('Thumb', mk(best));
-  }
-  const C = chain('Thumb', rf[I.RightThumb1] ? [1, 2, 3].map((k) => rf[I['RightThumb' + k]]) : [qI(), qI(), qI()]);
-  return { hq, hp, rf, thumb: C.pts.map((x) => x.p) };
-}
-// Left support hand, posed once its rotation lq and palm point S (weapon space) are known. Rifles: the fingers curl up the
-// handguard's right side until they touch it and the thumb lies along its left side. Pistols: the fingers keep the clip's grip
-// over the shooting hand and the thumb lies forward along the frame's left side, clear of the right thumb.
-function vmSupportHand(M, wid, kind, lq, S, rthumb, L) {
-  const g = VM_HOLD[wid] || VM_HOLD.def, F = vmGripFrame(g), K = VM_HOLD_K, P0 = M.P0, I = M.idx, hb = I.LeftHand;
-  const tb = g.top || VM_HOLD.def.top, hgb = g.hg, rifle = kind === 'rifle' && hgb, out = {};
-  const hp = v3sub(S, qRot(lq, v3s(v3sub(P0[I.LeftMiddle1], P0[hb]), 0.5)));
-  const chain = (f, loc) => {
-    let pp = hp, pq = lq, pb = hb; const J = [], pts = [];
-    for (let k = 1; k <= 3; k++) { const b = I['Left' + f + k], p = v3add(pp, qRot(pq, v3sub(P0[b], P0[pb]))), q = qMul(pq, loc[k - 1]); J.push({ p, q }); pp = p; pq = q; pb = b; }
-    const tipL = f === 'Little' ? 0.017 : f === 'Thumb' ? 0.026 : 0.023, d3 = v3n(v3sub(P0[I['Left' + f + 3]], P0[I['Left' + f + 2]])), tip = v3add(J[2].p, qRot(J[2].q, v3s(d3, tipL))), ends = [J[0].p, J[1].p, J[2].p, tip];
-    for (let s = 0; s < 3; s++) for (const t of [0.5, 1]) pts.push({ s, p: v3add(v3lerp(ends[s], ends[s + 1], t), qRot(J[s].q, [0, -0.004, 0])) });
-    return { J, tip, pts };
-  };
-  const axes = (f, n) => [1, 2, 3].map((k) => { const b = I['Left' + f + k], nx = I['Left' + f + Math.min(k + 1, 3)]; return v3n(v3cross(k < 3 ? v3n(v3sub(P0[nx], P0[b])) : v3n(v3sub(P0[b], P0[I['Left' + f + 2]])), n)); });
-  const rot = {}; out.rot = rot;
-  const set = (f, loc) => { for (let k = 1; k <= 3; k++) rot[I['Left' + f + k]] = loc[k - 1]; };
-  // solid around the hand: the handguard box (rifles) or the grip, frame and trigger guard (pistols)
-  const box = (p, c, h) => { const q = [Math.abs(p[0] - c[0]) - h[0], Math.abs(p[1] - c[1]) - h[1], Math.abs(p[2] - c[2]) - h[2]]; return Math.hypot(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0); };
-  const sd = rifle ? (p) => box(p, [0, (hgb[1] + hgb[2]) / 2, S[2]], [hgb[0], (hgb[2] - hgb[1]) / 2, 0.15]) - 0.004
-    : (p) => Math.min(vmGripSd(g, F, p), box(p, [0, (tb[1] + tb[2]) / 2 - 0.02, (tb[3] + tb[4]) / 2], [tb[0], (tb[2] - tb[1]) / 2 + 0.02, (tb[4] - tb[3]) / 2]));
-  const pen = (pts) => { let s = 0; for (const x of pts) { const d = sd(x.p) - K.r; if (d < 0) s += d * d; } return s; };
-  // rifles: keep the idle clip's hand, but curl any finger whose tip stands above the middle finger's tip down onto the handguard
-  if (rifle) {
-    const clip = (f) => [1, 2, 3].map((k) => (L && L[I['Left' + f + k]]) || qI());
-    const top = chain('Middle', clip('Middle')).tip[1];
-    for (const f of ['Index', 'Ring', 'Little']) {
-      const ax = axes(f, [0, -1, 0]), base0 = clip(f), rat = [1, 1.15, 0.85];
-      const loc = (a) => base0.map((q, k) => qMul(q, qAx(ax[k][0], ax[k][1], ax[k][2], a * rat[k])));
-      let a = 0;
-      while (a < 1.3 && chain(f, loc(a)).tip[1] > top) a += 0.02;
-      if (a > 0) set(f, loc(a));
-    }
-    return out;
-  }
-  // thumb along the left side, pointing forward
-  const hw = rifle ? hgb[0] : g.hw, xl = -(hw + K.r), ty = rifle ? hgb[1] + 0.012 : 0.004, tg = [xl, ty, rifle ? S[2] - 0.05 : g.a[2] - 0.045], fwd = [0, 0, -1];
-  const ax = axes('Thumb', [0, -0.6, -0.8]), op = v3n(v3sub(P0[I.LeftMiddle1], P0[hb]));
-  const mk = ([o, a1, a2]) => [qMul(qAx(op[0], op[1], op[2], o), qAx(ax[0][0], ax[0][1], ax[0][2], a1)), qAx(ax[1][0], ax[1][1], ax[1][2], a2), qAx(ax[2][0], ax[2][1], ax[2][2], a2 * 0.8)];
-  const best = vmSearch([[-1.4, 1.4], [-0.6, 1.4], [-0.3, 1.4]], (x) => {
-    const C = chain('Thumb', mk(x)), d = v3sub(C.tip, tg), dir = v3n(v3sub(C.tip, C.J[2].p));
-    let hug = 0, rt = 0; for (const q of C.pts) if (q.s > 0) { const e = sd(q.p) - K.r - 0.002; if (e > 0) hug += e * e; if (rthumb) for (const r of rthumb) { const dd = Math.hypot(q.p[0] - r[0], q.p[1] - r[1], q.p[2] - r[2]) - 0.018; if (dd < 0) rt += dd * dd; } }
-    let side = 0; for (const q of C.pts) if (q.s > 0) { const e = q.p[0] + hw + 0.006; if (e > 0) side += e * e; }
-    return K.thHug * hug + v3dot(d, d) + 40 * pen(C.pts) + 40 * side + 4 * rt + 0.0005 * (1 - v3dot(dir, fwd));
-  });
-  set('Thumb', mk(best));
-  return out;
-}
 function vmArmsPose(c, M, base, Hq, Hp, PL, HLq, WL) {
   const nb = M.nb, B = M.B, P0 = M.P0, I = M.idx, L = base.L, D = new Array(nb), p = new Array(nb);
   // one arm: shoulder S, wrist W, hand rotation H (null = follow forearm), elbow pole
@@ -5665,10 +5661,10 @@ function vmArmsPose(c, M, base, Hq, Hp, PL, HLq, WL) {
   let W = PL;
   if (HLq) arm('Left', WL, HLq, [-0.4, -1, 0.15]);
   else for (let i = 0; i < 2; i++) { const h = arm('Left', W, null, [-0.4, -1, 0.15]); W = v3sub(PL, qRot(h, base.palmL)); }
-  // fingers: closed on the gun's grip (right hand on guns), fist (knife / grenade), else the idle clip's pose
+  // fingers keep the idle clip's grip
   for (let b = 0; b < nb; b++) {
     if (D[b] || !/Index|Middle|Ring|Little|Thumb/.test(B[b].n)) continue; const pa = B[b].p;
-    p[b] = v3add(p[pa], qRot(D[pa], v3sub(P0[b], P0[pa]))); D[b] = qMul(D[pa], base.rf && base.rf[b] ? base.rf[b] : base.fist && base.fist[b] ? base.fist[b] : base.fistL && base.fistL[b] ? base.fistL[b] : base.lthumb && base.lthumb[b] ? base.lthumb[b] : L[b]);
+    p[b] = v3add(p[pa], qRot(D[pa], v3sub(P0[b], P0[pa]))); D[b] = qMul(D[pa], base.fist && base.fist[b] ? base.fist[b] : base.fistL && base.fistL[b] ? base.fistL[b] : base.lthumb && base.lthumb[b] ? base.lthumb[b] : L[b]);
   }
   const out = c._vmSkin && c._vmSkin.length === nb * 16 ? c._vmSkin : (c._vmSkin = new Float32Array(nb * 16));
   const hide = v3s(v3add(VMA_S.R, VMA_S.L), 0.5); hide[1] -= 0.25; hide[2] += 0.3;
@@ -6158,7 +6154,7 @@ async function bootRun() {
   setTimeout(() => $('#load').classList.add('done'), 150); setTimeout(() => show('#load', false), 600);
   requestAnimationFrame(frame);
 }
-window.__OG = { fxTracer, fxShell, maxSpeed, fxBlood, camKick, fireRay, ZM, PVE, zSpawn, zDamage, rayZombies, zStart, zTick, G, SET, FX, WPN, VMA, HOST, mapDump, MAP3D, Char, zPlay, CLIPS, CHR, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
+window.__OG = { startGame, fxTracer, fxShell, maxSpeed, fxBlood, camKick, fireRay, ZM, PVE, zSpawn, zDamage, rayZombies, zStart, zTick, G, SET, FX, WPN, VMA, HOST, mapDump, MAP3D, Char, zPlay, CLIPS, CHR, fxExplosion, popSmoke, fxTickAll: (dt) => { fxTick(dt); smokesTick(dt); }, plantBomb, newMatch, gameTick, startGame, botInit, findPath, renderFrame, computeCamera, hudUpdate, buy, switchTo, AU, UI, CAM, spawnNade, damageChar, giveItem: (c, w) => { c.inv[WPN[w].slot] = { w, mag: WPN[w].mag || 0, res: WPN[w].res || 0 }; switchTo(c, WPN[w].slot); } };
 boot();
 
 // map & time of day: both are baked into the map build, so changing them reloads the page with the new setting
@@ -6320,16 +6316,16 @@ function netOnData(m, q) {
     if (m.t === 'hello') {
       q.name = netUniqueName(String(m.name || 'Teman').slice(0, 12));
       q.team = m.team === 'CT' || m.team === 'T' ? m.team : (NET.peers.filter((x) => x.team === 'T').length <= NET.peers.filter((x) => x.team === 'CT').length ? 'T' : 'CT');
-      qSend(q, { t: 'welcome', host: SET.name || 'Host', name: q.name, map: MAPID, night: NIGHT });
+      qSend(q, { t: 'welcome', host: SET.name || 'Host', name: q.name, map: MAPID, night: NIGHT, gm: SET.gmode });
       const n = NET.peers.filter((x) => x.name).length; netStatus(`${q.name} bergabung (${n + 1}/4 pemain). Tekan Mulai kalau semua sudah siap.`); netUiState('ready'); AU.uiClick(); netLobby();
     } else if (m.t === 'team') { if (m.v === 'T' || m.v === 'CT') { q.team = m.v; netLobby(); } }
     else if (m.t === 'in') netInput(m, q.c);
     else if (m.t === 'act' && q.c) netAct(q.c, m);
   } else if (NET.client) {
-    if (m.t === 'welcome' && m.map && (m.map !== MAPID || !!m.night !== NIGHT)) {
-      SET.map = m.map; SET.night = !!m.night; saveSettings();
+    if (m.t === 'welcome' && m.map && (m.map !== MAPID || !!m.night !== NIGHT || (m.gm || 'bomb') !== SET.gmode)) {
+      SET.map = m.map; SET.night = !!m.night; SET.gmode = m.gm || 'bomb'; saveSettings();
       try { sessionStorage.setItem('og_rejoin', JSON.stringify({ code: NET.code, team: NET.myTeam })); } catch (e) { /* no storage */ }
-      netStatus('Host memakai map ' + (m.map === 'pelabuhan' ? 'Pelabuhan' : 'Kota Pasir') + (m.night ? ' (malam)' : '') + '. Memuat map itu lalu bergabung lagi…'); netClose(); setTimeout(() => location.reload(), 600); return;
+      netStatus('Host memakai ' + (m.gm === 'zombie' ? 'mode Zombie' : 'map ' + (m.map === 'pelabuhan' ? 'Pelabuhan' : 'Kota Pasir') + (m.night ? ' (malam)' : '')) + '. Memuat itu lalu bergabung lagi…'); netClose(); setTimeout(() => location.reload(), 600); return;
     }
     if (m.t === 'welcome') { NET.myName = m.name || SET.name; netUiState('joined'); netStatus(`Terhubung ke room ${m.host}. Pilih tim, lalu tunggu host menekan Mulai…`); AU.uiClick(); }
     else if (m.t === 'lobby') { const me = m.list.find((x) => !x.host && x.name === (NET.myName || SET.name)) || null; if (me) NET.myTeam = me.team; netRenderLobby(m.list, NET.myTeam); }
@@ -6359,11 +6355,13 @@ function netStartMatch() {
   const ready = NET.peers.filter((q) => q.name && q.conn.open);
   if (!ready.length) { netStatus('Belum ada teman yang terhubung.', true); return false; }
   SET.name = ($('#netName').value.trim() || SET.name || 'Host').slice(0, 12); saveSettings();
-  newMatch([{ name: SET.name, team: NET.myTeam }].concat(ready.map((q) => ({ name: q.name, team: q.team, remote: true }))));
+  const roster = [{ name: SET.name, team: NET.myTeam }].concat(ready.map((q) => ({ name: q.name, team: q.team, remote: true })));
+  const zomb = SET.gmode === 'zombie' && PVE.ready;
+  if (zomb) { roster.forEach((r) => { r.team = 'CT'; }); zStart(roster); } else { if (ZM.on) zStop(); newMatch(roster); }
   ready.forEach((q, i) => { q.c = G.chars[i + 1]; });
   NET.ev = []; NET.sendT = 0;
   const list = G.chars.map((c) => ({ id: c.id, name: c.name, team: c.team, bot: c.isBot })), set = { win: SET.win, size: SET.size };
-  for (const q of ready) qSend(q, { t: 'roster', you: q.c.id, list, set });
+  for (const q of ready) qSend(q, { t: 'roster', you: q.c.id, list, set, gm: zomb ? 'zombie' : 'bomb' });
   return true;
 }
 function netInput(m, c) {
@@ -6382,6 +6380,7 @@ function netAct(c, m) {
   else if (m.a === 'drop') { if (c.cur === 5) dropBomb(c, true); else if (c.cur === 1 || c.cur === 2) dropItem(c, c.cur, true); }
   else if (m.a === 'swap') { const it = lookItem(c); if (it) swapItem(c, it); }
   else if (m.a === 'radio' && ['follow', 'A', 'B', 'hold'].includes(m.v)) radioCmd(m.v, c);
+  else if (m.a === 'zbuy' && ZM.on) zBuyFor(c, m.v | 0);
 }
 function netRemoteTick(c, dt) {
   const hs = Math.hypot(c.vel[0], c.vel[2]); c.phase += gaitRate(hs) * dt;
@@ -6396,7 +6395,7 @@ function netSnap() {
   const m = { t: 's', tm: r3(G.time), ph: R.phase, rt: r2(R.t), rn: G.roundNum, w: R.winner, why: R.reason, sc: [G.score.T, G.score.CT], mo: G.matchOver, bu: r2(G.buyUntil - G.time), ch,
     b: [B.state, r3(B.pos[0]), r3(B.pos[1]), r3(B.pos[2]), r2(B.timer || 0), B.site || ''],
     it: G.items.map((i) => [i.w, r3(i.pos[0]), r3(i.pos[1]), r3(i.pos[2]), r2(i.yaw), i.rest ? 1 : 0]),
-    nd: G.nades.map((n) => [n.kind, r3(n.pos[0]), r3(n.pos[1]), r3(n.pos[2]), r2(n.rot)]), hs: hostSnap(), ev: NET.ev };
+    nd: G.nades.map((n) => [n.kind, r3(n.pos[0]), r3(n.pos[1]), r3(n.pos[2]), r2(n.rot)]), hs: hostSnap(), ev: NET.ev, z: ZM.on ? zSnap() : 0 };
   NET.ev = []; return m;
 }
 function netHostFrame(dt) {
@@ -6436,12 +6435,14 @@ function netStartClient(m) {
   show('#menu', false); show('#dlgNet', false); show('#end', false); show('#pause', false); show('#hud', true);
   if (TOUCH) show('#touch', true); else lockPointer();
   AU.setAmb(true);
+  if (ZM.on) zStop(); if (m.gm === 'zombie') zClientStart();
 }
 const AUFWD = ['shot', 'reload', 'shell', 'dry', 'flesh', 'die', 'knife', 'pin', 'bounce', 'boom', 'flashPop', 'beep', 'plantKey', 'defuseTick', 'plantDone'];
 const AULOC = { shot: [1, 2], reload: [2, 1], shell: [1, 0], dry: [1, 0], die: [0, 1], knife: [0, 2], pin: [0, 1], plantKey: [0, 1] };
 function netNear(p) { const me = G.player; return !!(p && me && me.alive && distXZ(p, me.pos) < 0.9 && Math.abs(p[1] - me.pos[1]) < 2.3); }
 function netEvent(e) {
   const me = G.player, c = typeof e[1] === 'number' ? G.byId[e[1]] : null;
+  if (e[0][0] === 'z' || e[0] === 'ps' || e[0] === 'psp') { if (zNetEvent(e)) return; }
   switch (e[0]) {
     case 'fi': fxImpact(e[1], e[2], e[3]); break;
     case 'fb': fxBlood(e[1], e[2]); break;
@@ -6496,6 +6497,7 @@ function netApply(s) {
   G.items = s.it.map((i) => ({ w: i[0], pos: [i[1], i[2], i[3]], yaw: i[4], rest: !!i[5] }));
   G.nades = s.nd.map((n) => ({ kind: n[0], pos: [n[1], n[2], n[3]], rot: n[4] }));
   if (s.hs) hostApply(s.hs);
+  if (s.z) zApply(s.z);
   const S = G.spot[me.team]; for (const id of s.sp || []) S[id] = { p: [0, 0, 0], t: G.time };
   if (G.roundNum !== prevRn) {
     FX.parts.length = 0; FX.decals.length = 0; FX.tracers.length = 0; FX.shells.length = 0; FX.flashes.length = 0; G.smokes.length = 0;
@@ -6529,7 +6531,7 @@ function clientFrame(dt) {
     if (c.yawT !== undefined) c.yaw = lerpAng(c.yaw, c.yawT, Math.min(1, k * 1.5));
     c.phase += gaitRate(Math.hypot(c.vel[0], c.vel[2])) * dt; c.flashT = Math.max(0, c.flashT - dt);
   }
-  fxTick(dt); smokesTick(dt); G.bomb.led = Math.max(0, (G.bomb.led || 0) - dt);
+  zClientTick(dt); fxTick(dt); smokesTick(dt); G.bomb.led = Math.max(0, (G.bomb.led || 0) - dt);
   if (G.sounds.length > 40) G.sounds.length = 0;
   netPing(dt);
   NET.inT -= dt;
@@ -6573,6 +6575,7 @@ function netAutoRejoin() {
   if (!r || !r.code) return; openNet('join'); $('#netCodeIn').value = r.code; if (r.team) NET.myTeam = r.team; setTimeout(netJoin, 200);
 }
 window.__OG.NET = NET; window.__OG.netHostFrame = netHostFrame; window.__OG.floorAt = floorAt;
+if (window.__OG) Object.assign(window.__OG, { NET, netOnData, netStartMatch });
 
 })();
 
